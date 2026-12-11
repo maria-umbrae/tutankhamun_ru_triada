@@ -18,6 +18,7 @@
 #include "city/city_player.h"
 #include "city/gods.h"
 #include "core/calc.h"
+#include "core/config.h"
 #include "core/crt_compat.h"
 #include "figure/boats.h"
 #include "figure/figure.h"
@@ -26,6 +27,7 @@
 #include "figure/figure_data.h"
 #include "figure/figure_image_group.h"
 #include "figure/figure_type.h"
+#include "figure/formation.h"
 #include "figure/military.h"
 #include "figure/movement.h"
 #include "graphics/image_collection.h"
@@ -46,7 +48,7 @@ int32_t enemy_candidates_ids[100];
 
 int32_t enemy_candidates_count;
 
-int32_t walker_rules[WALKER_RULE_COUNT] = {
+static int32_t walker_rules[WALKER_RULE_COUNT] = {
     [WALKER_RULE_ROAMER_ROAM_TICKS] = 384,
     [WALKER_RULE_PATRICIAN_ROAM_TICKS] = 128,
     [WALKER_RULE_MISSIONARY_ROAM_TICKS] = 192,
@@ -74,13 +76,13 @@ static int32_t image_direction(int32_t direction)
     if (dir < 0) {
         dir += DIRECTION_COUNT;
     }
-    figure_image_direction = dir;
+    figure_image_direction_set(dir);
     return dir;
 }
 
 static int32_t corpse_offset(const figure *f)
 {
-    return figure_corpse_offsets[f->wait_ticks / 2];
+    return figure_corpse_offset(f->wait_ticks / 2);
 }
 
 static int32_t advance_animation(figure *f)
@@ -121,9 +123,9 @@ static int32_t home_road(const building *b)
 
 void figure_roamer_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     const building *home = building_get(f->building_id);
     switch (f->action_state) {
         case FIGURE_ACTION_ATTACK:
@@ -137,7 +139,7 @@ void figure_roamer_action(void)
             if (++f->roam_length >= f->max_roam_length) {
                 if (!home_road(home)) {
                     f->state = FIGURE_STATE_DEAD;
-                    figure_movement_roam_ticks(figure_current_id, 1);
+                    figure_movement_roam_ticks(figure_current_id_get(), 1);
                     return;
                 }
                 f->action_state = FIGURE_ACTION_ROAMER_RETURN;
@@ -162,7 +164,7 @@ void figure_roamer_action(void)
 
 static figure *roamer_begin(int32_t max_roam)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     f->terrain_usage = TERRAIN_USAGE_ROADS;
     f->use_cross_country = 0;
     f->max_roam_length = (int16_t) max_roam;
@@ -171,7 +173,7 @@ static figure *roamer_begin(int32_t max_roam)
 
 static void plain_roamer_action(int32_t walk_group, int32_t corpse_group, int32_t in_second_walker_slot)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = roamer_begin(walker_rules[WALKER_RULE_ROAMER_ROAM_TICKS]);
     const building *b = building_get(f->building_id);
     int32_t walker_id = in_second_walker_slot ? b->figure_id2 : b->figure_id;
@@ -180,7 +182,7 @@ static void plain_roamer_action(int32_t walk_group, int32_t corpse_group, int32_
     }
     advance_animation(f);
     figure_roamer_action();
-    set_walker_image(figure_current_id, image_group(walk_group), image_group(corpse_group));
+    set_walker_image(figure_current_id_get(), image_group(walk_group), image_group(corpse_group));
 }
 
 void figure_teacher_action(void)
@@ -225,7 +227,7 @@ void figure_labor_seeker_action(void)
 
 void figure_market_trader_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = roamer_begin(walker_rules[WALKER_RULE_ROAMER_ROAM_TICKS]);
     int32_t market_id = f->building_id;
     const building *market = building_get(market_id);
@@ -244,7 +246,7 @@ void figure_market_trader_action(void)
         }
     }
     figure_roamer_action();
-    set_walker_image(figure_current_id, image_group(IMAGE_GROUP_FIGURE_MARKET_TRADER), image_group(IMAGE_GROUP_FIGURE_MARKET_TRADER_DEATH));
+    set_walker_image(figure_current_id_get(), image_group(IMAGE_GROUP_FIGURE_MARKET_TRADER), image_group(IMAGE_GROUP_FIGURE_MARKET_TRADER_DEATH));
 }
 
 void figure_patrician_action(void)
@@ -255,12 +257,12 @@ void figure_patrician_action(void)
     }
     advance_animation(f);
     figure_roamer_action();
-    set_walker_image(figure_current_id, image_group(IMAGE_GROUP_FIGURE_PATRICIAN), image_group(IMAGE_GROUP_FIGURE_PATRICIAN_DEATH));
+    set_walker_image(figure_current_id_get(), image_group(IMAGE_GROUP_FIGURE_PATRICIAN), image_group(IMAGE_GROUP_FIGURE_PATRICIAN_DEATH));
 }
 
 void figure_priest_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = roamer_begin(walker_rules[WALKER_RULE_ROAMER_ROAM_TICKS]);
     int32_t temple_id = f->building_id;
     const building *temple = building_get(temple_id);
@@ -302,7 +304,7 @@ void figure_priest_action(void)
     if (f->action_state == FIGURE_ACTION_CORPSE) {
         f->image_id = image_group(corpse) + corpse_offset(f);
     } else {
-        f->image_id = image_group(walk) + f->animation_frame * 8 + figure_image_direction;
+        f->image_id = image_group(walk) + f->animation_frame * 8 + figure_image_direction_get();
     }
 }
 
@@ -316,7 +318,7 @@ static void enter_exit(figure *f, int32_t home_id)
 {
     f->use_cross_country = 1;
     f->is_ghost = 1;
-    if (figure_movement_move_ticks_cross_country(figure_current_id, 1) != 1) {
+    if (figure_movement_move_ticks_cross_country(figure_current_id_get(), 1) != 1) {
         return;
     }
     if (map_grids.building_ids[f->grid_offset] == home_id) {
@@ -324,7 +326,7 @@ static void enter_exit(figure *f, int32_t home_id)
         return;
     }
     f->action_state = FIGURE_ACTION_SERVICE_ROAMING;
-    figure_movement_init_roaming(figure_current_id);
+    figure_movement_init_roaming(figure_current_id_get());
     f->roam_length = 0;
 }
 
@@ -336,9 +338,9 @@ typedef struct {
 
 static figure *building_walker_begin(const building_walker *type, int32_t *speed, int32_t *wrapped)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = roamer_begin(walker_rules[type->max_roam_rule]);
-    *speed = figure_properties[f->type].speed;
+    *speed = figure_properties_of(f->type)->speed;
     const building *home = building_get(f->building_id);
     if (home->state != BUILDING_STATE_IN_USE || home->figure_id != figure_id) {
         f->state = FIGURE_STATE_DEAD;
@@ -349,7 +351,7 @@ static figure *building_walker_begin(const building_walker *type, int32_t *speed
 
 static int32_t building_walker_state(figure *f, int32_t speed, const building_walker *type)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     int32_t home_id = f->building_id;
     const building *home = building_get(home_id);
     switch (f->action_state) {
@@ -370,7 +372,7 @@ static int32_t building_walker_state(figure *f, int32_t speed, const building_wa
             } else {
                 set_destination_to_found_road(f);
             }
-            set_cross_country_to_destination(figure_current_id);
+            set_cross_country_to_destination(figure_current_id_get());
             f->roam_length = 0;
             return 1;
         case FIGURE_ACTION_SERVICE_ENTER_EXIT:
@@ -385,11 +387,11 @@ static int32_t building_walker_state(figure *f, int32_t speed, const building_wa
                     f->action_state = FIGURE_ACTION_SERVICE_RETURNING;
                     set_destination_to_found_road(f);
                     if (type->return_route_remove) {
-                        figure_route_remove(figure_current_id);
+                        figure_route_remove(figure_current_id_get());
                     }
                 }
             }
-            figure_movement_roam_ticks(figure_current_id, 1);
+            figure_movement_roam_ticks(figure_current_id_get(), 1);
             return 1;
         case FIGURE_ACTION_SERVICE_RETURNING:
             figure_movement_move_ticks(figure_id, speed);
@@ -399,7 +401,7 @@ static int32_t building_walker_state(figure *f, int32_t speed, const building_wa
                 f->action_state = FIGURE_ACTION_SERVICE_ENTER_EXIT;
                 f->destination_x = home->x;
                 f->destination_y = home->y;
-                set_cross_country_to_destination(figure_current_id);
+                set_cross_country_to_destination(figure_current_id_get());
                 f->roam_length = 0;
             }
             return 1;
@@ -412,7 +414,7 @@ static void building_walker_action(const building_walker *type, int32_t reset_wa
     int32_t speed;
     int32_t wrapped;
     figure *f = building_walker_begin(type, &speed, &wrapped);
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     if (f->action_state == FIGURE_ACTION_ATTACK) {
         figure_combat_handle_attack(figure_id);
     } else if (f->action_state == FIGURE_ACTION_CORPSE) {
@@ -423,7 +425,7 @@ static void building_walker_action(const building_walker *type, int32_t reset_wa
             f->wait_ticks = 0;
         }
     }
-    set_walker_image(figure_current_id, image_group(walk_group), image_group(corpse_group));
+    set_walker_image(figure_current_id_get(), image_group(walk_group), image_group(corpse_group));
 }
 
 void figure_tax_collector_action(void)
@@ -476,8 +478,8 @@ static int32_t venue_matches(int32_t building_type, int32_t first, int32_t secon
 
 static int32_t venue_grid(int32_t building_id)
 {
-    int32_t x = city_buildings.records[building_id].road_access_x;
-    int32_t y = city_buildings.records[building_id].road_access_y;
+    int32_t x = building_get(building_id)->road_access_x;
+    int32_t y = building_get(building_id)->road_access_y;
     return map_info.grid_start + x + y * GRID_SIZE;
 }
 
@@ -490,66 +492,66 @@ int32_t figure_entertainer_determine_destination(int32_t figure_id)
     if ((uint32_t) (figure_type - FIGURE_JUGGLER) > (FIGURE_ZOOKEEPER - FIGURE_JUGGLER) || !entertainer_venue(figure_type, &first, &second, &third)) {
         return 0;
     }
-    route_candidates.count = 0;
+    route_candidates_get()->count = 0;
     if (building_highest_id >= 1) {
         for (int32_t id = 1; id <= building_highest_id; id++) {
-            if (city_buildings.records[id].state != BUILDING_STATE_IN_USE || city_buildings.records[id].num_workers <= 0) {
+            if (building_get(id)->state != BUILDING_STATE_IN_USE || building_get(id)->num_workers <= 0) {
                 continue;
             }
-            int32_t building_type = city_buildings.records[id].type;
+            int32_t building_type = building_get(id)->type;
             if (!venue_matches(building_type, first, second, third) || building_main(id) != id) {
                 continue;
             }
             if ((figure_type == FIGURE_JUGGLER || figure_type == FIGURE_SENET_PLAYER || figure_type == FIGURE_ZOOKEEPER) &&
-                city_buildings.records[id].data.entertainment.show_days_left[0] != 0) {
+                building_get(id)->data.entertainment.show_days_left[0] != 0) {
                 continue;
             }
-            if (figure_type == FIGURE_MUSICIAN && city_buildings.records[id].data.entertainment.show_days_left[1] != 0) {
+            if (figure_type == FIGURE_MUSICIAN && building_get(id)->data.entertainment.show_days_left[1] != 0) {
                 continue;
             }
-            if (figure_type == FIGURE_DANCER && city_buildings.records[id].data.entertainment.show_days_left[2] != 0) {
+            if (figure_type == FIGURE_DANCER && building_get(id)->data.entertainment.show_days_left[2] != 0) {
                 continue;
             }
-            int32_t count = route_candidates.count;
-            route_candidates.buildings[count] = id;
-            route_candidates.tiles[count] = venue_grid(id);
-            route_candidates.count = count + 1;
+            int32_t count = route_candidates_get()->count;
+            route_candidates_get()->buildings[count] = id;
+            route_candidates_get()->tiles[count] = venue_grid(id);
+            route_candidates_get()->count = count + 1;
         }
     }
-    if (route_candidates.count > 0) {
-        int32_t chosen = figure_route_add_to_closest_of(figure_id, route_candidates.tiles, route_candidates.count);
+    if (route_candidates_get()->count > 0) {
+        int32_t chosen = figure_route_add_to_closest_of(figure_id, route_candidates_get()->tiles, route_candidates_get()->count);
         if (chosen <= 0) {
             return 0;
         }
-        return route_candidates.buildings[chosen - 1];
+        return route_candidates_get()->buildings[chosen - 1];
     }
     int32_t best = ENTERTAINER_NO_VENUE_DISTANCE;
     int32_t best_id = 0;
     map_routing_calculate_distances(f->x, f->y);
     if (building_highest_id >= 1) {
         for (int32_t id = 1; id <= building_highest_id; id++) {
-            if (city_buildings.records[id].state != BUILDING_STATE_IN_USE || city_buildings.records[id].num_workers <= 0) {
+            if (building_get(id)->state != BUILDING_STATE_IN_USE || building_get(id)->num_workers <= 0) {
                 continue;
             }
-            int32_t building_type = city_buildings.records[id].type;
+            int32_t building_type = building_get(id)->type;
             if (!venue_matches(building_type, first, second, third) || building_main(id) != id) {
                 continue;
             }
             int32_t distance = routing_grids.distance[venue_grid(id)];
             if (figure_type == FIGURE_JUGGLER) {
-                uint8_t shown = city_buildings.records[id].data.entertainment.show_days_left[0];
+                uint8_t shown = building_get(id)->data.entertainment.show_days_left[0];
                 if (shown != 0) {
                     distance += shown;
                 }
             }
             if (figure_type == FIGURE_MUSICIAN) {
-                uint8_t shown = city_buildings.records[id].data.entertainment.show_days_left[1];
+                uint8_t shown = building_get(id)->data.entertainment.show_days_left[1];
                 if (shown != 0) {
                     distance += shown;
                 }
             }
             if (figure_type == FIGURE_DANCER) {
-                uint8_t shown = city_buildings.records[id].data.entertainment.show_days_left[2];
+                uint8_t shown = building_get(id)->data.entertainment.show_days_left[2];
                 if (shown != 0) {
                     distance += shown;
                 }
@@ -564,8 +566,8 @@ int32_t figure_entertainer_determine_destination(int32_t figure_id)
         return 0;
     }
     f->destination_building_id = (int16_t) best_id;
-    f->destination_x = city_buildings.records[best_id].road_access_x;
-    f->destination_y = city_buildings.records[best_id].road_access_y;
+    f->destination_x = building_get(best_id)->road_access_x;
+    f->destination_y = building_get(best_id)->road_access_y;
     return best_id;
 }
 
@@ -579,7 +581,7 @@ static void check_building_figure(figure *f, int32_t figure_id)
 
 void figure_worker_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->terrain_usage = TERRAIN_USAGE_ROADS;
     f->use_cross_country = 0;
@@ -589,7 +591,7 @@ void figure_worker_action(void)
 
 void figure_missionary_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->terrain_usage = TERRAIN_USAGE_ROADS;
     f->use_cross_country = 0;
@@ -599,29 +601,29 @@ void figure_missionary_action(void)
         f->animation_frame = 0;
     }
     figure_roamer_action();
-    figure_image_direction = f->direction - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += DIRECTION_COUNT;
+    figure_image_direction_set(f->direction - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (DIRECTION_COUNT));
     }
     if (f->action_state == FIGURE_ACTION_CORPSE) {
-        f->image_id = figure_corpse_offsets[f->wait_ticks / 2] + image_group(IMAGE_GROUP_FIGURE_MISSIONARY_DEATH);
+        f->image_id = figure_corpse_offset(f->wait_ticks / 2) + image_group(IMAGE_GROUP_FIGURE_MISSIONARY_DEATH);
         return;
     }
-    f->image_id = image_group(IMAGE_GROUP_FIGURE_MISSIONARY) + f->animation_frame * 8 + figure_image_direction;
+    f->image_id = image_group(IMAGE_GROUP_FIGURE_MISSIONARY) + f->animation_frame * 8 + figure_image_direction_get();
 }
 
 void figure_showman_action(void)
 {
-    figure_get(figure_current_id)->state = FIGURE_STATE_DEAD;
+    figure_current()->state = FIGURE_STATE_DEAD;
 }
 
 void figure_entertainer_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->cart_image_id = image_group(IMAGE_GROUP_FIGURE_PLAGUE_SHADOW);
     f->terrain_usage = TERRAIN_USAGE_ROADS;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     f->use_cross_country = 0;
     f->max_roam_length = (int16_t) walker_rules[WALKER_RULE_ENTERTAINER_ROAM_TICKS];
     advance_animation(f);
@@ -650,14 +652,14 @@ void figure_entertainer_action(void)
             }
             f->action_state = FIGURE_ACTION_ENTERTAINER_EXIT;
             set_destination_to_found_road(f);
-            set_cross_country_to_destination(figure_current_id);
+            set_cross_country_to_destination(figure_current_id_get());
             f->roam_length = 0;
             break;
         case FIGURE_ACTION_ENTERTAINER_EXIT:
             f->use_cross_country = 1;
             f->is_ghost = 1;
             if (figure_movement_move_ticks_cross_country(figure_id, 1) == 1) {
-                int32_t venue_id = figure_entertainer_determine_destination(figure_current_id);
+                int32_t venue_id = figure_entertainer_determine_destination(figure_current_id_get());
                 const building *venue = building_get(venue_id);
                 if (!venue_id || !home_road(venue)) {
                     f->state = FIGURE_STATE_DEAD;
@@ -677,10 +679,10 @@ void figure_entertainer_action(void)
             }
             figure_movement_move_ticks(figure_id, speed);
             if (f->direction == DIRECTION_AT_DESTINATION) {
-                figure_entertainer_update_shows(figure_current_id);
+                figure_entertainer_update_shows(figure_current_id_get());
                 f->state = FIGURE_STATE_DEAD;
             } else if (f->direction == DIRECTION_REROUTE) {
-                figure_route_remove(figure_current_id);
+                figure_route_remove(figure_current_id_get());
             } else if (f->direction == DIRECTION_LOST) {
                 f->state = FIGURE_STATE_DEAD;
             }
@@ -695,7 +697,7 @@ void figure_entertainer_action(void)
                     set_destination_to_found_road(f);
                 }
             }
-            figure_movement_roam_ticks(figure_current_id, 1);
+            figure_movement_roam_ticks(figure_current_id_get(), 1);
             break;
         case FIGURE_ACTION_ENTERTAINER_RETURNING:
             figure_movement_move_ticks(figure_id, speed);
@@ -759,7 +761,7 @@ static int32_t max_distance_to(int32_t x, int32_t y, const figure *f)
 int32_t figure_closest_enemy_for_constable(int32_t x, int32_t y, int32_t max_distance)
 {
     enemy_candidates_count = 0;
-    figure_search_best_distance = WALKER_NO_TARGET_DISTANCE;
+    figure_search_best_distance_set(WALKER_NO_TARGET_DISTANCE);
     for (int32_t id = 1; id < MAX_FIGURES; id++) {
         const figure *f = figure_get(id);
         if (f->state != FIGURE_STATE_ALIVE || f->targeted_by_figure_id != 0) {
@@ -867,7 +869,7 @@ int32_t fireman_fight_fire(int32_t figure_id)
 
 int32_t constable_fight_enemy(int32_t figure_id)
 {
-    if (city_player_current()->security_breach_duration <= 0 && enemy_army_totals.enemy_formations <= 0) {
+    if (city_player_current()->security_breach_duration <= 0 && enemy_army_totals_get()->enemy_formations <= 0) {
         return 0;
     }
     figure *f = figure_get(figure_id);
@@ -920,7 +922,7 @@ static void fireman_at_fire(figure *f)
         return;
     }
     f->wait_ticks_missile = (uint8_t) walker_rules[WALKER_RULE_FIRE_SEARCH_TICKS];
-    if (fireman_fight_fire(figure_current_id)) {
+    if (fireman_fight_fire(figure_current_id_get())) {
         return;
     }
     if (!home_road(building_get(f->building_id))) {
@@ -929,7 +931,7 @@ static void fireman_at_fire(figure *f)
     }
     f->action_state = FIGURE_ACTION_SERVICE_RETURNING;
     set_destination_to_found_road(f);
-    figure_route_remove(figure_current_id);
+    figure_route_remove(figure_current_id_get());
 }
 
 void figure_fireman_action(void)
@@ -938,8 +940,8 @@ void figure_fireman_action(void)
     int32_t speed;
     int32_t wrapped;
     building_walker_begin(&fireman, &speed, &wrapped);
-    fireman_fight_fire(figure_current_id);
-    int32_t figure_id = figure_current_id;
+    fireman_fight_fire(figure_current_id_get());
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     switch (f->action_state) {
         case FIGURE_ACTION_ATTACK:
@@ -955,7 +957,7 @@ void figure_fireman_action(void)
                 f->state = FIGURE_STATE_DEAD;
             } else if (f->direction == DIRECTION_AT_DESTINATION) {
                 f->action_state = FIGURE_ACTION_FIREMAN_AT_FIRE;
-                figure_route_remove(figure_current_id);
+                figure_route_remove(figure_current_id_get());
                 f->roam_length = 0;
                 f->wait_ticks = (int16_t) walker_rules[WALKER_RULE_FIRE_FIGHT_TICKS];
                 f->extinguish_ticks = 0;
@@ -997,24 +999,24 @@ void figure_fireman_action(void)
 static void law_walker_chase(figure *f, int32_t speed)
 {
     f->terrain_usage = TERRAIN_USAGE_ANY;
-    if (!figure_target_is_alive(figure_current_id)) {
+    if (!figure_target_is_alive(figure_current_id_get())) {
         if (!home_road(building_get(f->building_id))) {
             f->state = FIGURE_STATE_DEAD;
         } else {
             f->action_state = FIGURE_ACTION_SERVICE_RETURNING;
             set_destination_to_found_road(f);
-            figure_route_remove(figure_current_id);
+            figure_route_remove(figure_current_id_get());
             f->roam_length = 0;
         }
     }
-    figure_movement_move_ticks(figure_current_id, speed);
+    figure_movement_move_ticks(figure_current_id_get(), speed);
     if (f->direction == DIRECTION_REROUTE || f->direction == DIRECTION_LOST) {
         f->state = FIGURE_STATE_DEAD;
     } else if (f->direction == DIRECTION_AT_DESTINATION) {
         const figure *target = figure_get(f->target_figure_id);
         f->destination_x = target->x;
         f->destination_y = target->y;
-        figure_route_remove(figure_current_id);
+        figure_route_remove(figure_current_id_get());
     }
 }
 
@@ -1025,16 +1027,16 @@ static void law_walker_action(int32_t is_constable, int32_t walk_group, int32_t 
     int32_t wrapped;
     building_walker_begin(&law_walker, &speed, &wrapped);
     if (wrapped && is_constable) {
-        constable_fight_enemy(figure_current_id);
+        constable_fight_enemy(figure_current_id_get());
     }
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     switch (f->action_state) {
         case FIGURE_ACTION_ATTACK:
             if (is_constable) {
                 sound_figure_play(figure_id, CONSTABLE_ATTACK_SOUND, WALKER_SOUND_VARIANT);
             }
-            figure_combat_handle_attack(figure_current_id);
+            figure_combat_handle_attack(figure_current_id_get());
             break;
         case FIGURE_ACTION_CORPSE:
             figure_combat_handle_corpse(figure_id);
@@ -1058,13 +1060,13 @@ static void law_walker_action(int32_t is_constable, int32_t walk_group, int32_t 
     dir = image_direction(dir);
     if (action == FIGURE_ACTION_ATTACK) {
         if (is_constable) {
-            sound_figure_play(figure_current_id, CONSTABLE_ATTACK_SOUND, WALKER_SOUND_VARIANT);
+            sound_figure_play(figure_current_id_get(), CONSTABLE_ATTACK_SOUND, WALKER_SOUND_VARIANT);
         }
         int32_t offset = f->attack_image_offset;
         if (offset < 12) {
-            f->image_id = image_group(attack_group) + figure_image_direction;
+            f->image_id = image_group(attack_group) + figure_image_direction_get();
         } else {
-            f->image_id = image_group(attack_group) + (offset - 12) / 2 * 8 + figure_image_direction;
+            f->image_id = image_group(attack_group) + (offset - 12) / 2 * 8 + figure_image_direction_get();
         }
     } else if (action == FIGURE_ACTION_CORPSE) {
         f->image_id = image_group(corpse_group) + corpse_offset(f);
@@ -1085,13 +1087,13 @@ void figure_magistrate_action(void)
 
 void figure_festival_priest_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->use_cross_country = 0;
     f->max_roam_length = (int16_t) walker_rules[WALKER_RULE_ROAMER_ROAM_TICKS];
     int32_t home_id = f->building_id;
     const city_player *player = city_player_current();
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     advance_animation(f);
     switch (f->action_state) {
         case FIGURE_ACTION_FESTIVAL_PRIEST_CREATED:
@@ -1127,7 +1129,7 @@ void figure_festival_priest_action(void)
             } else if (f->direction == DIRECTION_LOST) {
                 f->state = FIGURE_STATE_DEAD;
             } else if (f->direction == DIRECTION_REROUTE) {
-                figure_route_remove(figure_current_id);
+                figure_route_remove(figure_current_id_get());
                 f->direction = f->previous_tile_direction;
                 f->action_state = FIGURE_ACTION_FESTIVAL_PRIEST_ARRIVED;
                 f->festival_trips = 0;
@@ -1213,3 +1215,46 @@ void figure_festival_priest_action(void)
     int32_t dir = image_direction(f->direction);
     f->image_id = image_group(group) + f->animation_frame * 8 + dir;
 }
+
+// The gameplay config table of the walkers (core/config.h): walker_rules.json, the roam lengths, the entertainers'
+// walk to a venue, the firemen's and constables' searches, the fire fight, the ferry wait and the festival trips.
+
+
+static const config_name walker_rule_names[] = {
+    { "roamer_roam_ticks", WALKER_RULE_ROAMER_ROAM_TICKS },
+    { "patrician_roam_ticks", WALKER_RULE_PATRICIAN_ROAM_TICKS },
+    { "missionary_roam_ticks", WALKER_RULE_MISSIONARY_ROAM_TICKS },
+    { "tax_collector_roam_ticks", WALKER_RULE_TAX_COLLECTOR_ROAM_TICKS },
+    { "entertainer_roam_ticks", WALKER_RULE_ENTERTAINER_ROAM_TICKS },
+    { "engineer_roam_ticks", WALKER_RULE_ENGINEER_ROAM_TICKS },
+    { "fireman_roam_ticks", WALKER_RULE_FIREMAN_ROAM_TICKS },
+    { "law_walker_roam_ticks", WALKER_RULE_LAW_WALKER_ROAM_TICKS },
+    { "market_trader_empty_turn_ticks", WALKER_RULE_MARKET_TRADER_EMPTY_TURN_TICKS },
+    { "entertainer_venue_walk_ticks", WALKER_RULE_ENTERTAINER_VENUE_WALK_TICKS },
+    { "home_road_radius", WALKER_RULE_HOME_ROAD_RADIUS },
+    { "ferry_wait_ticks", WALKER_RULE_FERRY_WAIT_TICKS },
+    { "fire_search_ticks", WALKER_RULE_FIRE_SEARCH_TICKS },
+    { "fire_search_distance", WALKER_RULE_FIRE_SEARCH_DISTANCE },
+    { "fire_fight_ticks", WALKER_RULE_FIRE_FIGHT_TICKS },
+    { "fire_out_duration", WALKER_RULE_FIRE_OUT_DURATION },
+    { "enemy_search_ticks", WALKER_RULE_ENEMY_SEARCH_TICKS },
+    { "enemy_search_distance", WALKER_RULE_ENEMY_SEARCH_DISTANCE },
+    { "festival_trips", WALKER_RULE_FESTIVAL_TRIPS },
+    { 0, 0 },
+};
+
+static const config_field walker_rule_fields[] = {
+    { "value", walker_rules, 1, 1, 1, 10000, 0 },
+};
+
+static const config_storage walker_rule_storage[] = {
+    { walker_rules, sizeof(walker_rules) },
+};
+
+const config_table walker_rule_table = {
+    "walker_rules.json",
+    "rule",
+    walker_rule_names,
+    WALKER_RULE_COUNT,
+    CONFIG_TABLE_COLUMNS(walker_rule_fields, walker_rule_storage),
+};

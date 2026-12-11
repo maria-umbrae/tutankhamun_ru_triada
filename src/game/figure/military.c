@@ -24,6 +24,7 @@
 #include "building/monument_access.h"
 #include "building/royal_tomb.h"
 #include "city/city_data.h"
+#include "city/difficulty.h"
 #include "city/finance.h"
 #include "city/gods.h"
 #include "city/kingdom.h"
@@ -32,6 +33,7 @@
 #include "city/resource_type.h"
 #include "city/resources.h"
 #include "core/calc.h"
+#include "core/config.h"
 #include "core/crt_compat.h"
 #include "core/random.h"
 #include "figure/boats.h"
@@ -59,7 +61,15 @@
 #include "sound/sound_play.h"
 #include <stdint.h>
 
-int32_t military_rules[MILITARY_RULE_COUNT] = {
+static int32_t military_size_tile_offsets[EXPLOSION_SIZES] = { 0, 0, 0, 1, 1, 2 };
+static const int32_t explosion_size_cloud_offsets[EXPLOSION_SIZES] = { 0, 7, 14, 7, 14, 7 };
+static const int32_t explosion_cloud_drifts[EXPLOSION_CLOUDS][2] = {
+    { 0, -6 }, { -2, -5 }, { -4, -4 }, { -5, -2 }, { -6, 0 }, { -5, -2 }, { -4, -4 }, { -2, -5 },
+    { 0, -6 }, { -2, -5 }, { -4, -4 }, { -5, -2 }, { -6, 0 }, { -5, -2 }, { -4, -4 }, { -2, -5 }
+};
+static const int32_t explosion_cloud_speeds[EXPLOSION_CLOUDS] = { 1, 2, 1, 3, 2, 4, 3, 2, 1, 4, 2, 3, 4, 1, 3, 1 };
+
+static int32_t military_rules[MILITARY_RULE_COUNT] = {
     [MILITARY_RULE_MELEE_HIT_TICKS] = 24,
     [MILITARY_RULE_FLANK_ATTACK_BONUS] = 4,
     [MILITARY_RULE_LINE_ATTACK_BONUS] = 4,
@@ -106,7 +116,7 @@ int32_t military_rules[MILITARY_RULE_COUNT] = {
     [MILITARY_RULE_TOMB_ROBBER_KILLED_RATING] = 1,
 };
 
-military_difficulty military_difficulties[DIFFICULTY_COUNT] = {
+static military_difficulty military_difficulties[DIFFICULTY_COUNT] = {
     [DIFFICULTY_VERY_EASY] = { 3, -2 },
     [DIFFICULTY_EASY] = { 6, -4 },
     [DIFFICULTY_NORMAL] = { 9, -6 },
@@ -114,7 +124,7 @@ military_difficulty military_difficulties[DIFFICULTY_COUNT] = {
     [DIFFICULTY_VERY_HARD] = { 15, -10 },
 };
 
-military_offset chariot_cart_offsets[DIRECTION_COUNT] = {
+static military_offset chariot_cart_offsets[DIRECTION_COUNT] = {
     [DIRECTION_TOP] = { 22, -18 },
     [DIRECTION_TOP_RIGHT] = { 27, -3 },
     [DIRECTION_RIGHT] = { 23, 17 },
@@ -125,7 +135,7 @@ military_offset chariot_cart_offsets[DIRECTION_COUNT] = {
     [DIRECTION_TOP_LEFT] = { 0, -12 },
 };
 
-transport_escape transport_escapes[DIRECTION_COUNT] = {
+static transport_escape transport_escapes[DIRECTION_COUNT] = {
     [DIRECTION_TOP] = { { 0, 10, -10 }, { -10, -10, -10 } },
     [DIRECTION_TOP_RIGHT] = { { 0, 10, 10 }, { -10, -10, 0 } },
     [DIRECTION_RIGHT] = { { 10, 10, 10 }, { -10, 0, 10 } },
@@ -136,7 +146,7 @@ transport_escape transport_escapes[DIRECTION_COUNT] = {
     [DIRECTION_TOP_LEFT] = { { -10, -10, 0 }, { 0, -10, -10 } },
 };
 
-military_offset soldier_alternative_spots[SOLDIER_ALTERNATIVE_SPOTS] = { { 0, -1 }, { 1, -1 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 },
+static military_offset soldier_alternative_spots[SOLDIER_ALTERNATIVE_SPOTS] = { { 0, -1 }, { 1, -1 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 },
     { 0, -2 }, { 1, -2 }, { 2, -2 }, { 2, -1 }, { 2, 0 }, { 2, 1 }, { 2, 2 }, { 1, 2 }, { 0, 2 }, { -1, 2 }, { -2, 2 }, { -2, 1 }, { -2, 0 }, { -2, -1 },
     { -2, -2 }, { -1, -2 }, { 0, -3 }, { 1, -3 }, { 2, -3 }, { 3, -3 }, { 3, -2 }, { 3, -1 }, { 3, 0 }, { 3, 1 }, { 3, 2 }, { 3, 3 }, { 2, 3 }, { 1, 3 },
     { 0, 3 }, { -1, 3 }, { -2, 3 }, { -3, 3 }, { -3, 2 }, { -3, 1 }, { -3, 0 }, { -3, -1 }, { -3, -2 }, { -3, -3 }, { -2, -3 }, { -1, -3 }, { 0, -4 },
@@ -303,7 +313,7 @@ static int32_t category_attacks(int32_t category, int32_t opponent_category, int
 void figure_combat_attack_figure_at(int32_t figure_id, int32_t opponent_id)
 {
     figure *f = figure_get(figure_id);
-    int32_t category = figure_properties[f->type].category;
+    int32_t category = figure_properties_of(f->type)->category;
     if (category <= 0 || category >= 8) {
         return;
     }
@@ -331,7 +341,7 @@ void figure_combat_attack_figure_at(int32_t figure_id, int32_t opponent_id)
                 default:
                     if (opponent->state != FIGURE_STATE_ALIVE || opponent->action_state == FIGURE_ACTION_CORPSE) {
                         attack = 0;
-                    } else if (category_attacks(category, figure_properties[opponent->type].category, opponent->action_state)) {
+                    } else if (category_attacks(category, figure_properties_of(opponent->type)->category, opponent->action_state)) {
                         attack = 1;
                     }
                     if (f->type == FIGURE_CRIMINAL && opponent->type == FIGURE_CART_PUSHER && opponent->resource_id == RESOURCE_GOLD) {
@@ -419,12 +429,12 @@ void figure_combat_attack_figure_at(int32_t figure_id, int32_t opponent_id)
 
 void figure_combat_attack_adjacent(int32_t figure_id)
 {
-    int32_t offset = city_figures.records[figure_id].grid_offset;
+    int32_t offset = figure_get(figure_id)->grid_offset;
     for (int32_t d = 0; d < DIRECTION_COUNT; d++) {
-        if (city_figures.records[figure_id].action_state == FIGURE_ACTION_ATTACK) {
+        if (figure_get(figure_id)->action_state == FIGURE_ACTION_ATTACK) {
             return;
         }
-        switch (city_figures.records[figure_id].type) {
+        switch (figure_get(figure_id)->type) {
             case FIGURE_FISHING_BOAT:
             case FIGURE_TRANSPORT_SHIP:
             case FIGURE_WARSHIP:
@@ -506,14 +516,14 @@ void figure_combat_handle_attack(int32_t figure_id)
     figure *opponent = figure_get(opponent_id);
     int32_t opponent_formation = opponent->formation_id;
     formation *opponent_legion = formation_get(opponent_formation);
-    int32_t opponent_category = figure_properties[opponent->type].category;
+    int32_t opponent_category = figure_properties_of(opponent->type)->category;
     f->attack_image_offset = opponent_category == 1 || opponent_category == 4 ? 12 : 0;
     int32_t experience_bonus = 0;
     if (opponent->faction_id == city_current_player) {
         experience_bonus = (legion->experience + 10) / 20;
     }
-    int32_t attack = figure_properties[f->type].attack;
-    int32_t defense = figure_properties[opponent->type].defense + experience_bonus;
+    int32_t attack = figure_properties_of(f->type)->attack;
+    int32_t defense = figure_properties_of(opponent->type)->defense + experience_bonus;
     if (defense >= 20) {
         defense = 20;
     }
@@ -577,7 +587,7 @@ void figure_combat_handle_attack(int32_t figure_id)
             defense += military_rules[MILITARY_RULE_KINGDOM_SOLDIER_LINE_BONUS];
         }
     }
-    int32_t max_damage = figure_properties[opponent->type].max_damage;
+    int32_t max_damage = figure_properties_of(opponent->type)->max_damage;
     if (defense < 0) {
         defense = 0;
     }
@@ -625,8 +635,8 @@ void figure_combat_hit_opponent(int32_t figure_id, int32_t opponent_id)
     if (figure_id == opponent_id || opponent->faction_id == city_current_player) {
         return;
     }
-    int32_t attack = figure_properties[f->type].attack;
-    int32_t defense = figure_properties[f->type].defense;
+    int32_t attack = figure_properties_of(f->type)->attack;
+    int32_t defense = figure_properties_of(f->type)->defense;
     int32_t charge = f->charge.steps;
     if (charge_is_at_full_strength(charge)) {
         attack *= military_rules[MILITARY_RULE_CHARGE_ATTACK_FACTOR];
@@ -639,7 +649,7 @@ void figure_combat_hit_opponent(int32_t figure_id, int32_t opponent_id)
         }
     }
     opponent->damage = (uint8_t) (opponent->damage + damage);
-    if (opponent->damage <= figure_properties[opponent->type].max_damage) {
+    if (opponent->damage <= figure_properties_of(opponent->type)->max_damage) {
         figure_play_hit_sound(figure_id);
         return;
     }
@@ -682,7 +692,7 @@ int32_t figure_combat_get_missile_target_for_soldier(int32_t figure_id, int32_t 
     int32_t formation_id = f->formation_id;
     int32_t best_id = 0;
     int32_t best_priority = 0;
-    figure_search_best_distance = max_distance;
+    figure_search_best_distance_set(max_distance);
     for (int32_t id = 1; id < MAX_FIGURES; id++) {
         figure *target = figure_get(id);
         if (target->state != FIGURE_STATE_ALIVE || target->action_state == FIGURE_ACTION_CORPSE) {
@@ -729,10 +739,10 @@ int32_t figure_combat_get_missile_target_for_soldier(int32_t figure_id, int32_t 
                 continue;
         }
         int32_t distance = calc_maximum_distance(x, y, target->x, target->y);
-        if (best_priority < priority && distance < figure_search_best_distance &&
+        if (best_priority < priority && distance < figure_search_best_distance_get() &&
             (f->action_state == FIGURE_ACTION_SOLDIER_ATTACKING_FORMATION || figure_movement_can_launch_cross_country_missile(x, y, target->x, target->y))) {
             best_id = id;
-            figure_search_best_distance = distance;
+            figure_search_best_distance_set(distance);
             best_priority = priority;
         }
     }
@@ -805,7 +815,7 @@ void figure_create_explosion_cloud(int32_t x, int32_t y, int32_t size, bool with
 
 void figure_explosion_cloud_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->use_cross_country = 1;
     int32_t group, frames, ticks_per_frame;
@@ -834,12 +844,12 @@ static void criminal_start(figure *f)
 
 void figure_criminal_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     city_player *player = city_player_current();
     f->terrain_usage = TERRAIN_USAGE_ROADS;
     f->cart_image_id = 0;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     if (++f->animation_frame >= 12) {
         f->animation_frame = 0;
     }
@@ -941,13 +951,13 @@ void figure_criminal_action(void)
     if (f->action_state != FIGURE_ACTION_CORPSE) {
         f->image_id = image_group(IMAGE_GROUP_FIGURE_PROTESTOR) + f->animation_frame * 8 + dir;
     } else {
-        f->image_id = figure_corpse_offsets[f->wait_ticks / 2] + image_group(IMAGE_GROUP_FIGURE_PROTESTOR_DEATH);
+        f->image_id = figure_corpse_offset(f->wait_ticks / 2) + image_group(IMAGE_GROUP_FIGURE_PROTESTOR_DEATH);
     }
 }
 
 int32_t tomb_robber_find_target(int32_t figure_id)
 {
-    route_candidates.count = 0;
+    route_candidates_get()->count = 0;
     int32_t any = 0;
     for (int32_t i = -1; i < 35; i++) {
         switch (i) {
@@ -987,14 +997,14 @@ int32_t tomb_robber_find_target(int32_t figure_id)
                 if (!unfinished && !any) {
                     continue;
                 }
-                route_candidates.buildings[route_candidates.count] = id;
+                route_candidates_get()->buildings[route_candidates_get()->count] = id;
                 mausoleum_get_entry_tile(id, &x, &y);
                 break;
             case BUILDING_PYRAMID:
                 if (!any) {
                     continue;
                 }
-                route_candidates.buildings[route_candidates.count] = id;
+                route_candidates_get()->buildings[route_candidates_get()->count] = id;
                 pyramid_get_entry_road_access(id, &x, &y);
                 break;
             case BUILDING_SMALL_ROYAL_TOMB:
@@ -1004,7 +1014,7 @@ int32_t tomb_robber_find_target(int32_t figure_id)
                 if (b->subtype != 0 || (!unfinished && !any)) {
                     continue;
                 }
-                route_candidates.buildings[route_candidates.count] = id;
+                route_candidates_get()->buildings[route_candidates_get()->count] = id;
                 if (b->type == BUILDING_SMALL_ROYAL_TOMB) {
                     small_royal_tomb_get_access_tile(&small_royal_tomb_object.base, id, &x, &y);
                 } else if (b->type == BUILDING_MEDIUM_ROYAL_TOMB) {
@@ -1018,13 +1028,13 @@ int32_t tomb_robber_find_target(int32_t figure_id)
             default:
                 continue;
         }
-        route_candidates.tiles[route_candidates.count] = map_info.grid_start + y * GRID_SIZE + x;
-        route_candidates.count++;
+        route_candidates_get()->tiles[route_candidates_get()->count] = map_info.grid_start + y * GRID_SIZE + x;
+        route_candidates_get()->count++;
     }
-    if (route_candidates.count) {
-        int32_t index = figure_route_add_to_closest_of(figure_id, route_candidates.tiles, route_candidates.count);
+    if (route_candidates_get()->count) {
+        int32_t index = figure_route_add_to_closest_of(figure_id, route_candidates_get()->tiles, route_candidates_get()->count);
         if (index > 0) {
-            return route_candidates.buildings[index - 1];
+            return route_candidates_get()->buildings[index - 1];
         }
     }
     return 0;
@@ -1084,12 +1094,12 @@ void figure_tomb_robber_robbed_monument(void)
 
 void figure_tomb_robber_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     city_player *player = city_player_current();
     f->terrain_usage = TERRAIN_USAGE_PREFER_ROADS;
     f->cart_image_id = 0;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     if (++f->animation_frame >= 12) {
         f->animation_frame = 0;
     }
@@ -1184,7 +1194,7 @@ void figure_tomb_robber_action(void)
     }
     int32_t dir = view_direction(f);
     if (f->action_state == FIGURE_ACTION_CORPSE) {
-        f->image_id = figure_corpse_offsets[f->wait_ticks / 2] + image_group(IMAGE_GROUP_FIGURE_TOMB_ROBBER_DEATH);
+        f->image_id = figure_corpse_offset(f->wait_ticks / 2) + image_group(IMAGE_GROUP_FIGURE_TOMB_ROBBER_DEATH);
     } else {
         f->image_id = image_group(IMAGE_GROUP_FIGURE_TOMB_ROBBER) + f->animation_frame * 8 + dir;
     }
@@ -1193,7 +1203,7 @@ void figure_tomb_robber_action(void)
 
 void figure_military_standard_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     int32_t formation_id = f->formation_id;
     formation *legion = formation_get(formation_id);
@@ -1255,7 +1265,7 @@ void figure_movement_move_ticks_tower_sentry(int32_t figure_id, int32_t num_tick
 
 int32_t tower_sentry_find_target(int32_t figure_id)
 {
-    if (enemy_army_totals.enemy_formations < 1) {
+    if (enemy_army_totals_get()->enemy_formations < 1) {
         return 0;
     }
     figure *f = figure_get(figure_id);
@@ -1266,10 +1276,10 @@ int32_t tower_sentry_find_target(int32_t figure_id)
         return 0;
     }
     f->wait_ticks_next_target = 0;
-    if (figure_combat_get_missile_target_for_soldier(figure_id, figure_properties[f->type].missile_range) < 1) {
+    if (figure_combat_get_missile_target_for_soldier(figure_id, figure_properties_of(f->type)->missile_range) < 1) {
         return 0;
     }
-    if (figure_search_best_distance > military_rules[MILITARY_RULE_SENTRY_SHOOT_DISTANCE]) {
+    if (figure_search_best_distance_get() > military_rules[MILITARY_RULE_SENTRY_SHOOT_DISTANCE]) {
         return 0;
     }
     f->action_state = FIGURE_ACTION_TOWER_SENTRY_FIRING;
@@ -1337,14 +1347,14 @@ int32_t tower_sentry_init_patrol(int32_t figure_id)
 
 void figure_tower_sentry_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->terrain_usage = TERRAIN_USAGE_WALLS;
     f->use_cross_country = 0;
     f->is_ghost = 1;
     f->height_adjusted_ticks = 10;
     f->max_roam_length = 800;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     building *tower = building_get(f->building_id);
     if (tower->state != BUILDING_STATE_IN_USE || tower->figure_id != figure_id) {
         f->state = FIGURE_STATE_DEAD;
@@ -1417,10 +1427,10 @@ void figure_tower_sentry_action(void)
             break;
         case FIGURE_ACTION_TOWER_SENTRY_FIRING:
             figure_movement_move_ticks_tower_sentry(figure_id, 1);
-            if (++f->wait_ticks_missile <= figure_properties[f->type].missile_delay) {
+            if (++f->wait_ticks_missile <= figure_properties_of(f->type)->missile_delay) {
                 break;
             }
-            if (figure_combat_get_missile_target_for_soldier(figure_id, figure_properties[f->type].missile_range)) {
+            if (figure_combat_get_missile_target_for_soldier(figure_id, figure_properties_of(f->type)->missile_range)) {
                 sound_figure_play(figure_id, FIGURE_SOUND_TOWER_SENTRY, FIGURE_SOUND_VARIANT_HIT);
                 f->direction = (int8_t) calc_missile_shooter_direction(f->x, f->y, map_result_x, map_result_y);
                 f->wait_ticks_missile = 0;
@@ -1464,17 +1474,17 @@ void figure_tower_sentry_action(void)
         f->in_building_wait_ticks--;
         f->height_adjusted_ticks = 0;
     }
-    figure_image_direction = f->direction - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += DIRECTION_COUNT;
+    figure_image_direction_set(f->direction - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (DIRECTION_COUNT));
     }
     if (f->action_state == FIGURE_ACTION_CORPSE) {
-        f->image_id = figure_corpse_offsets[f->wait_ticks / 2] + image_group(IMAGE_GROUP_FIGURE_TOWER_SENTRY_DEATH);
+        f->image_id = figure_corpse_offset(f->wait_ticks / 2) + image_group(IMAGE_GROUP_FIGURE_TOWER_SENTRY_DEATH);
     } else if (f->action_state == FIGURE_ACTION_TOWER_SENTRY_FIRING) {
-        int32_t frame = figure_corpse_offsets[FIGURE_SENTRY_ATTACK_FRAMES + (f->wait_ticks_missile >> 1)];
-        f->image_id = image_group(IMAGE_GROUP_FIGURE_TOWER_SENTRY_ATTACK) + (frame * 8) + figure_image_direction;
+        int32_t frame = figure_corpse_offset(FIGURE_SENTRY_ATTACK_FRAMES + (f->wait_ticks_missile >> 1));
+        f->image_id = image_group(IMAGE_GROUP_FIGURE_TOWER_SENTRY_ATTACK) + (frame * 8) + figure_image_direction_get();
     } else {
-        f->image_id = image_group(IMAGE_GROUP_FIGURE_TOWER_SENTRY) + f->animation_frame * 8 + figure_image_direction;
+        f->image_id = image_group(IMAGE_GROUP_FIGURE_TOWER_SENTRY) + f->animation_frame * 8 + figure_image_direction_get();
     }
 }
 
@@ -1486,22 +1496,22 @@ static int32_t is_ship_type(int32_t type)
 
 static void javelin_set_image(figure *f, const figure *shooter)
 {
-    figure_image_direction = f->direction - map_info.orientation * 4;
-    if (figure_image_direction < 0) {
-        figure_image_direction += 32;
+    figure_image_direction_set(f->direction - map_info.orientation * 4);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (32));
     }
     if (shooter->type == FIGURE_TOWER_SENTRY || shooter->type == FIGURE_BALLISTA) {
-        f->image_id = image_group(IMAGE_GROUP_FIGURE_ENEMY_SPEAR) + figure_image_direction;
-        f->cart_image_id = image_group(IMAGE_GROUP_FIGURE_ENEMY_SPEAR_SHADOW) + figure_image_direction;
+        f->image_id = image_group(IMAGE_GROUP_FIGURE_ENEMY_SPEAR) + figure_image_direction_get();
+        f->cart_image_id = image_group(IMAGE_GROUP_FIGURE_ENEMY_SPEAR_SHADOW) + figure_image_direction_get();
     } else {
-        f->image_id = image_group(IMAGE_GROUP_FIGURE_JAVELIN) + figure_image_direction;
-        f->cart_image_id = image_group(IMAGE_GROUP_FIGURE_JAVELIN_SHADOW) + figure_image_direction;
+        f->image_id = image_group(IMAGE_GROUP_FIGURE_JAVELIN) + figure_image_direction_get();
+        f->cart_image_id = image_group(IMAGE_GROUP_FIGURE_JAVELIN_SHADOW) + figure_image_direction_get();
     }
 }
 
 void figure_javelin_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->use_cross_country = 1;
     if (++f->progress_on_tile > 120) {
@@ -1529,12 +1539,12 @@ void figure_javelin_action(void)
             attack_type = shooter_legion->figure_type;
         }
         int32_t type = target->type;
-        int32_t max_damage = is_ship_type(type) ? target->ship_max_hit_points : figure_properties[type].max_damage;
-        int32_t defense = figure_properties[type].missile_defense;
+        int32_t max_damage = is_ship_type(type) ? target->ship_max_hit_points : figure_properties_of(type)->max_damage;
+        int32_t defense = figure_properties_of(type)->missile_defense;
         if (defense >= 20) {
             defense = 20;
         }
-        int32_t attack = figure_properties[attack_type].missile_attack;
+        int32_t attack = figure_properties_of(attack_type)->missile_attack;
         int32_t damage = 0;
         if (attack > 0) {
             damage = ((20 - defense) * attack) / 20;
@@ -1583,7 +1593,7 @@ void figure_javelin_action(void)
 
 void figure_ballista_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     int32_t shooting = 0;
     f->terrain_usage = TERRAIN_USAGE_WALLS;
@@ -1632,17 +1642,17 @@ void figure_ballista_action(void)
                 break;
             }
             f->wait_ticks = 0;
-            if (figure_combat_get_missile_target_for_soldier(figure_id, figure_properties[f->type].missile_range)) {
+            if (figure_combat_get_missile_target_for_soldier(figure_id, figure_properties_of(f->type)->missile_range)) {
                 f->action_state = FIGURE_ACTION_BALLISTA_FIRING;
-                f->wait_ticks_missile = (uint8_t) figure_properties[f->type].missile_delay;
+                f->wait_ticks_missile = (uint8_t) figure_properties_of(f->type)->missile_delay;
             }
             break;
         case FIGURE_ACTION_BALLISTA_FIRING:
-            if (++f->wait_ticks_missile <= figure_properties[f->type].missile_delay) {
+            if (++f->wait_ticks_missile <= figure_properties_of(f->type)->missile_delay) {
                 break;
             }
             shooting = 1;
-            if (!figure_combat_get_missile_target_for_soldier(figure_id, figure_properties[f->type].missile_range)) {
+            if (!figure_combat_get_missile_target_for_soldier(figure_id, figure_properties_of(f->type)->missile_range)) {
                 f->action_state = FIGURE_ACTION_BALLISTA_READY;
                 break;
             }
@@ -1659,14 +1669,14 @@ void figure_ballista_action(void)
             f->action_state = FIGURE_ACTION_BALLISTA_READY;
             break;
     }
-    figure_image_direction = f->direction - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += DIRECTION_COUNT;
+    figure_image_direction_set(f->direction - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (DIRECTION_COUNT));
     }
     if (f->action_state == FIGURE_ACTION_BALLISTA_FIRING && shooting) {
-        f->image_id = image_group(IMAGE_GROUP_FIGURE_BALLISTA_FIRE) + ((f->wait_ticks / 2) * 8) + figure_image_direction;
+        f->image_id = image_group(IMAGE_GROUP_FIGURE_BALLISTA_FIRE) + ((f->wait_ticks / 2) * 8) + figure_image_direction_get();
     } else {
-        f->image_id = image_group(IMAGE_GROUP_FIGURE_BALLISTA) + figure_image_direction;
+        f->image_id = image_group(IMAGE_GROUP_FIGURE_BALLISTA) + figure_image_direction_get();
     }
 }
 
@@ -1698,7 +1708,7 @@ void ship_move_to_dock(int32_t figure_id, int32_t *moving)
     if (f->x == f->destination_x && f->y == f->destination_y) {
         f->direction = DIRECTION_AT_DESTINATION;
     } else {
-        figure_movement_move_ticks(figure_id, figure_properties[f->type].speed);
+        figure_movement_move_ticks(figure_id, figure_properties_of(f->type)->speed);
     }
     if (f->direction == DIRECTION_REROUTE) {
         figure_route_remove(figure_id);
@@ -1795,7 +1805,7 @@ void ship_move(int32_t figure_id, int32_t cautious)
         case SHIP_MOVE_FULL_SPEED: {
             int32_t speed;
             if (cautious) {
-                if (++*counter >= figure_properties[f->type].ship_moves) {
+                if (++*counter >= figure_properties_of(f->type)->ship_moves) {
                     *counter = 0;
                     f->ship_move_mode = SHIP_MOVE_RESTING;
                     return;
@@ -1808,12 +1818,12 @@ void ship_move(int32_t figure_id, int32_t cautious)
                     f->formation_position_y = f->y;
                     ++*steps;
                 }
-                if (*steps >= figure_properties[f->type].ship_steps) {
-                    figure_movement_move_ticks(figure_id, figure_properties[f->type].speed);
+                if (*steps >= figure_properties_of(f->type)->ship_steps) {
+                    figure_movement_move_ticks(figure_id, figure_properties_of(f->type)->speed);
                     return;
                 }
             }
-            speed = figure_properties[f->type].speed * 2;
+            speed = figure_properties_of(f->type)->speed * 2;
             if (speed >= 18) {
                 speed = 18;
             }
@@ -1821,7 +1831,7 @@ void ship_move(int32_t figure_id, int32_t cautious)
             return;
         }
         case SHIP_MOVE_SLOW:
-            figure_movement_move_ticks(figure_id, calc_adjust_with_percentage(figure_properties[f->type].speed, 40));
+            figure_movement_move_ticks(figure_id, calc_adjust_with_percentage(figure_properties_of(f->type)->speed, 40));
             if (++*counter >= 200) {
                 *counter = 0;
                 f->ship_move_mode = SHIP_MOVE_FULL_SPEED;
@@ -1877,7 +1887,7 @@ void warship_patrol(int32_t figure_id, int32_t *moving)
             const figure *target = figure_get(target_id);
             int32_t distance = calc_maximum_distance(f->x, f->y, target->x, target->y);
             int32_t shoot = 0;
-            if (distance < figure_properties[f->type].missile_range && ++f->wait_ticks_missile > figure_properties[f->type].missile_delay) {
+            if (distance < figure_properties_of(f->type)->missile_range && ++f->wait_ticks_missile > figure_properties_of(f->type)->missile_delay) {
                 f->wait_ticks_missile = 0;
                 shoot = target_id != 0;
             }
@@ -1917,8 +1927,8 @@ void warship_patrol(int32_t figure_id, int32_t *moving)
             if (calc_maximum_distance(f->patrol_x, f->patrol_y, f->x, f->y) < military_rules[MILITARY_RULE_WARSHIP_PATROL_RADIUS]) {
                 int32_t target_id = f->target_figure_id;
                 const figure *target = figure_get(target_id);
-                if (calc_maximum_distance(target->x, target->y, f->x, f->y) < figure_properties[f->type].missile_range) {
-                    if (++f->wait_ticks_missile > figure_properties[f->type].missile_delay) {
+                if (calc_maximum_distance(target->x, target->y, f->x, f->y) < figure_properties_of(f->type)->missile_range) {
+                    if (++f->wait_ticks_missile > figure_properties_of(f->type)->missile_delay) {
                         f->wait_ticks_missile = 0;
                         f->attack_image_offset = target_id != 0;
                     }
@@ -1941,7 +1951,7 @@ void warship_patrol(int32_t figure_id, int32_t *moving)
             return;
         }
         case SHIP_MODE_PATROLLING: {
-            int32_t range = figure_properties[f->type].missile_range + military_rules[MILITARY_RULE_WARSHIP_PATROL_EXTRA_RANGE];
+            int32_t range = figure_properties_of(f->type)->missile_range + military_rules[MILITARY_RULE_WARSHIP_PATROL_EXTRA_RANGE];
             int32_t target_id = figure_warship_find_enemy(figure_id, range);
             if (f->action_state != FIGURE_ACTION_WARSHIP_PATROLLING) {
                 f->warship_secondary_action = SHIP_MODE_WAITING;
@@ -1977,7 +1987,7 @@ int32_t figure_next_route_direction(int32_t figure_id)
     if (f->routing_path_current_tile >= f->routing_path_length) {
         return 8;
     }
-    return city_figures.route_paths[(f->routing_path_id * 500) + f->routing_path_current_tile];
+    return figure_route_paths()[(f->routing_path_id * 500) + f->routing_path_current_tile];
 }
 
 static int32_t ship_image_direction(const figure *f)
@@ -2012,7 +2022,7 @@ static void ship_sink(figure *f)
 
 void figure_warship_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     if (f->request_event_id >= 0) {
         if (f->action_state == FIGURE_ACTION_WARSHIP_AWAY_ON_REQUEST) {
@@ -2026,7 +2036,7 @@ void figure_warship_action(void)
             f->action_state = FIGURE_ACTION_WARSHIP_GOING_TO_REQUEST;
         }
     }
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     int32_t building_id = f->building_id;
     int32_t moving = 1;
     city_player_current()->soldiers++;
@@ -2138,12 +2148,12 @@ void figure_warship_action(void)
 
 void figure_transport_ship_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     floods_move_boat_to_water(figure_id);
     int32_t moving = 1;
     figure *f = figure_get(figure_id);
     int32_t building_id = f->building_id;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     if (building_id) {
         ship_update_dock(figure_id, building_id);
     }
@@ -2219,8 +2229,8 @@ void figure_transport_ship_action(void)
             f->action_state = FIGURE_ACTION_CORPSE;
             break;
     }
-    figure_image_direction = ship_image_direction(f);
-    int32_t dir = figure_image_direction;
+    figure_image_direction_set(ship_image_direction(f));
+    int32_t dir = figure_image_direction_get();
     if (f->action_state == FIGURE_ACTION_CORPSE) {
         if (f->wait_ticks < 33) {
             int32_t base = image_group(
@@ -2232,11 +2242,11 @@ void figure_transport_ship_action(void)
     } else if (moving) {
         int32_t water = map_sweep_has_passed(f->x);
         int32_t group = water ? IMAGE_GROUP_FIGURE_TRANSPORT_SHIP_SWEPT_MOVING : IMAGE_GROUP_FIGURE_TRANSPORT_SHIP_MOVING;
-        f->image_id = image_group(group) + ((f->animation_frame / 3) * 8) + figure_image_direction;
+        f->image_id = image_group(group) + ((f->animation_frame / 3) * 8) + figure_image_direction_get();
     } else {
         int32_t water = map_sweep_has_passed(f->x);
         int32_t group = water ? IMAGE_GROUP_FIGURE_TRANSPORT_SHIP_SWEPT_STILL : IMAGE_GROUP_FIGURE_TRANSPORT_SHIP_STILL;
-        f->image_id = image_group(group) + figure_image_direction;
+        f->image_id = image_group(group) + figure_image_direction_get();
     }
     if (selected_transport_id == figure_id && selected_transport_active) {
         f->cart_image_id = ((f->animation_frame << 3) / 12) + image_group(IMAGE_GROUP_FIGURE_SHIP_WAKE);
@@ -2250,7 +2260,7 @@ static void soldier_layout_offset(const figure *f, int32_t layout, int32_t check
     } else if (f->type == FIGURE_CHARIOTEER && check_layout == 2) {
         layout = 14;
     }
-    const formation_layout_spot *spot = &enemy_formation_layout_offsets[layout][f->index_in_formation];
+    const formation_layout_spot *spot = &enemy_formation_layout(layout)[f->index_in_formation];
     *dx = (int16_t) spot->x;
     *dy = (int16_t) spot->y;
 }
@@ -2305,33 +2315,33 @@ static void soldier_aim(int32_t figure_id, int32_t target_id)
 static int32_t soldier_reload_and_look(int32_t figure_id, int32_t extra_range, int32_t previous)
 {
     figure *f = figure_get(figure_id);
-    if (++f->wait_ticks_missile <= figure_properties[f->type].missile_delay) {
+    if (++f->wait_ticks_missile <= figure_properties_of(f->type)->missile_delay) {
         return previous;
     }
     f->wait_ticks_missile = 0;
-    int32_t target_id = figure_combat_get_missile_target_for_soldier(figure_id, figure_properties[f->type].missile_range + extra_range);
+    int32_t target_id = figure_combat_get_missile_target_for_soldier(figure_id, figure_properties_of(f->type)->missile_range + extra_range);
     if (!target_id) {
         f->attack_image_offset = 0;
     } else {
         f->attack_image_offset = 1;
-        soldier_aim(figure_current_id, target_id);
+        soldier_aim(figure_current_id_get(), target_id);
     }
     return target_id;
 }
 
 static void soldier_throw(int32_t formation_id, int32_t target_id)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     if (f->attack_image_offset == 7) {
         const figure *target = figure_get(target_id);
-        figure_create_missile(figure_current_id, f->x, f->y, target->x, target->y, FIGURE_JAVELIN);
+        figure_create_missile(figure_current_id_get(), f->x, f->y, target->x, target->y, FIGURE_JAVELIN);
         formation_get(formation_id)->missile_fired = 6;
     }
 }
 
 static void soldier_advance_attack_frame(void)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     if (++f->attack_image_offset > 100) {
         f->attack_image_offset = 0;
     }
@@ -2339,17 +2349,17 @@ static void soldier_advance_attack_frame(void)
 
 static int32_t soldier_engage(int32_t formation_id, int32_t target_id, int32_t speed)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     int32_t in_range = 0;
     if (f->type == FIGURE_ARCHER || f->type == FIGURE_CHARIOTEER) {
         const figure *target = figure_get(target_id);
-        in_range = calc_maximum_distance(f->x, f->y, target->x, target->y) <= figure_properties[f->type].missile_range;
+        in_range = calc_maximum_distance(f->x, f->y, target->x, target->y) <= figure_properties_of(f->type)->missile_range;
     }
     if (!target_id) {
         return in_range;
     }
     if (!in_range) {
-        figure_movement_move_ticks(figure_current_id, speed);
+        figure_movement_move_ticks(figure_current_id_get(), speed);
     }
     if (f->direction == DIRECTION_REROUTE || f->direction == DIRECTION_LOST) {
         f->action_state = FIGURE_ACTION_SOLDIER_AT_STANDARD;
@@ -2358,15 +2368,15 @@ static int32_t soldier_engage(int32_t formation_id, int32_t target_id, int32_t s
         return in_range;
     }
     if (in_range) {
-        soldier_aim(figure_current_id, target_id);
+        soldier_aim(figure_current_id_get(), target_id);
         soldier_throw(formation_id, target_id);
         soldier_advance_attack_frame();
-        figure_route_remove(figure_current_id);
+        figure_route_remove(figure_current_id_get());
     } else if (f->direction == DIRECTION_AT_DESTINATION) {
         const figure *target = figure_get(f->target_figure_id);
         f->destination_x = target->x;
         f->destination_y = target->y;
-        figure_route_remove(figure_current_id);
+        figure_route_remove(figure_current_id_get());
     }
     return in_range;
 }
@@ -2396,7 +2406,7 @@ static void soldier_lost_tries(figure *f)
 
 void figure_soldier_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     if ((map_grids.terrain[f->grid_offset] & (TERRAIN_WATER | TERRAIN_FLOODPLAIN)) == (TERRAIN_WATER | TERRAIN_FLOODPLAIN)) {
         figure_set_state_dead(figure_id);
@@ -2415,7 +2425,7 @@ void figure_soldier_action(void)
     if (legion->in_use != 1) {
         f->action_state = FIGURE_ACTION_CORPSE;
     }
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     if (legion->has_move_order && legion->move_order_ticks++ > 2000) {
         legion->has_move_order = 0;
     }
@@ -2513,7 +2523,7 @@ void figure_soldier_action(void)
         }
         case FIGURE_ACTION_SOLDIER_ENGAGING: {
             f->formation_at_rest = 0;
-            const formation_layout_spot *spot = &enemy_formation_layout_offsets[layout][f->index_in_formation];
+            const formation_layout_spot *spot = &enemy_formation_layout(layout)[f->index_in_formation];
             int32_t spot_x = legion->order_x + spot->x;
             int32_t spot_y = legion->order_y + spot->y;
             if (f->alternative_location_index) {
@@ -2578,9 +2588,9 @@ void figure_soldier_action(void)
                     break;
                 }
                 int32_t target_id = f->target_figure_id;
-                if (++f->wait_ticks_missile > figure_properties[f->type].missile_delay) {
+                if (++f->wait_ticks_missile > figure_properties_of(f->type)->missile_delay) {
                     f->wait_ticks_missile = 0;
-                    target_id = figure_combat_get_missile_target_for_soldier(figure_id, figure_properties[f->type].missile_range);
+                    target_id = figure_combat_get_missile_target_for_soldier(figure_id, figure_properties_of(f->type)->missile_range);
                     if (!target_id) {
                         f->attack_image_offset = 0;
                         f->target_figure_id = 0;
@@ -2598,7 +2608,7 @@ void figure_soldier_action(void)
                 target->targeted_by_figure_id = (int16_t) figure_id;
                 f->target_figure_created_sequence = target->created_sequence;
                 int32_t x = f->x, y = f->y;
-                if (calc_maximum_distance(x, y, target->x, target->y) > figure_properties[f->type].missile_range) {
+                if (calc_maximum_distance(x, y, target->x, target->y) > figure_properties_of(f->type)->missile_range) {
                     break;
                 }
                 in_range = 1;
@@ -2610,9 +2620,9 @@ void figure_soldier_action(void)
                 if (f->action_state == FIGURE_ACTION_SOLDIER_GOING_TO_STANDARD) {
                     break;
                 }
-                if (++f->wait_ticks_missile > figure_properties[f->type].missile_delay) {
+                if (++f->wait_ticks_missile > figure_properties_of(f->type)->missile_delay) {
                     f->wait_ticks_missile = 0;
-                    int32_t target_id = figure_combat_get_missile_target_for_soldier(figure_id, figure_properties[f->type].missile_range);
+                    int32_t target_id = figure_combat_get_missile_target_for_soldier(figure_id, figure_properties_of(f->type)->missile_range);
                     f->target_figure_id = (int16_t) target_id;
                     if (target_id) {
                         f->attack_image_offset = 1;
@@ -2695,7 +2705,7 @@ void figure_soldier_action(void)
             }
             if (f->type == FIGURE_ARCHER || f->type == FIGURE_CHARIOTEER) {
                 const figure *target = figure_get(target_id);
-                if (calc_maximum_distance(f->x, f->y, target->x, target->y) <= figure_properties[f->type].missile_range) {
+                if (calc_maximum_distance(f->x, f->y, target->x, target->y) <= figure_properties_of(f->type)->missile_range) {
                     f->animation_frame = 0;
                     in_range = 1;
                     soldier_aim(figure_id, target_id);
@@ -2791,7 +2801,7 @@ void figure_soldier_action(void)
         }
         dir = f->direction >= DIRECTION_COUNT ? f->previous_tile_direction : f->direction;
         dir -= map_info.orientation;
-        figure_image_direction = dir;
+        figure_image_direction_set(dir);
         javelin_dir = dir + 2;
         if (javelin_dir > DIRECTION_TOP_LEFT) {
             javelin_dir -= DIRECTION_COUNT;
@@ -2815,20 +2825,20 @@ void figure_soldier_action(void)
             }
         }
         dir -= map_info.orientation;
-        figure_image_direction = dir;
+        figure_image_direction_set(dir);
     }
     if (dir < 0) {
         dir += DIRECTION_COUNT;
-        figure_image_direction = dir;
+        figure_image_direction_set(dir);
     }
     if (dir >= DIRECTION_COUNT) {
         dir -= DIRECTION_COUNT;
-        figure_image_direction = dir;
+        figure_image_direction_set(dir);
     }
     int32_t alt = scenario_data.soldier_images_alt != 0;
     int32_t frame = f->animation_frame;
     int32_t attack = f->attack_image_offset;
-    int32_t corpse = figure_corpse_offsets[f->wait_ticks / 2];
+    int32_t corpse = figure_corpse_offset(f->wait_ticks / 2);
     if (f->type == FIGURE_CHARIOTEER) {
         f->cart_image_id = image_group(IMAGE_GROUP_FIGURE_CHARIOT_CART) + frame * 8 + dir;
         f->cart_offset_x = (int8_t) chariot_cart_offsets[dir].dx;
@@ -2840,7 +2850,7 @@ void figure_soldier_action(void)
         } else if (f->action_state == FIGURE_ACTION_SOLDIER_AT_STANDARD) {
             f->image_id = walk + dir;
         } else if (f->action_state == FIGURE_ACTION_SOLDIER_ENGAGING && attack) {
-            f->image_id = fight + figure_missile_frames[attack >> 1] * 8 + dir;
+            f->image_id = fight + figure_missile_frames_get()[attack >> 1] * 8 + dir;
         } else if (f->action_state == FIGURE_ACTION_CORPSE) {
             f->image_id = corpse + image_group(alt ? IMAGE_GROUP_FIGURE_ENEMY_CHARIOT_DEATH : IMAGE_GROUP_FIGURE_CHARIOTEER_DEATH);
         } else {
@@ -2887,4 +2897,141 @@ void figure_soldier_action(void)
         f->image_id = 0;
         f->cart_image_id = 0;
     }
+}
+
+static const config_name military_rule_names[] = {
+    { "melee_hit_ticks", MILITARY_RULE_MELEE_HIT_TICKS },
+    { "flank_attack_bonus", MILITARY_RULE_FLANK_ATTACK_BONUS },
+    { "line_attack_bonus", MILITARY_RULE_LINE_ATTACK_BONUS },
+    { "mop_up_attack_bonus", MILITARY_RULE_MOP_UP_ATTACK_BONUS },
+    { "line_defense_bonus", MILITARY_RULE_LINE_DEFENSE_BONUS },
+    { "mop_up_defense_penalty", MILITARY_RULE_MOP_UP_DEFENSE_PENALTY },
+    { "facing_away_defense_penalty", MILITARY_RULE_FACING_AWAY_DEFENSE_PENALTY },
+    { "kingdom_soldier_line_bonus", MILITARY_RULE_KINGDOM_SOLDIER_LINE_BONUS },
+    { "max_experience", MILITARY_RULE_MAX_EXPERIENCE },
+    { "charge_min_steps", MILITARY_RULE_CHARGE_MIN_STEPS },
+    { "charge_max_steps", MILITARY_RULE_CHARGE_MAX_STEPS },
+    { "charge_attack_factor", MILITARY_RULE_CHARGE_ATTACK_FACTOR },
+    { "javelin_damage", MILITARY_RULE_JAVELIN_DAMAGE },
+    { "bolt_damage", MILITARY_RULE_BOLT_DAMAGE },
+    { "missile_attack_timeout", MILITARY_RULE_MISSILE_ATTACK_TIMEOUT },
+    { "missile_facing_away_penalty", MILITARY_RULE_MISSILE_FACING_AWAY_PENALTY },
+    { "missile_single_line_bonus", MILITARY_RULE_MISSILE_SINGLE_LINE_BONUS },
+    { "missile_mop_up_penalty", MILITARY_RULE_MISSILE_MOP_UP_PENALTY },
+    { "missile_docked_warship_bonus", MILITARY_RULE_MISSILE_DOCKED_WARSHIP_BONUS },
+    { "target_priority_enemy_soldier", MILITARY_RULE_TARGET_PRIORITY_ENEMY_SOLDIER },
+    { "target_priority_animal", MILITARY_RULE_TARGET_PRIORITY_ANIMAL },
+    { "target_priority_loaded_transport", MILITARY_RULE_TARGET_PRIORITY_LOADED_TRANSPORT },
+    { "target_priority_transport", MILITARY_RULE_TARGET_PRIORITY_TRANSPORT },
+    { "target_priority_warship", MILITARY_RULE_TARGET_PRIORITY_WARSHIP },
+    { "sentry_rest_ticks", MILITARY_RULE_SENTRY_REST_TICKS },
+    { "sentry_search_ticks", MILITARY_RULE_SENTRY_SEARCH_TICKS },
+    { "sentry_shoot_distance", MILITARY_RULE_SENTRY_SHOOT_DISTANCE },
+    { "ballista_search_ticks", MILITARY_RULE_BALLISTA_SEARCH_TICKS },
+    { "ballista_aim_ticks", MILITARY_RULE_BALLISTA_AIM_TICKS },
+    { "ballista_reload_ticks", MILITARY_RULE_BALLISTA_RELOAD_TICKS },
+    { "warship_hunt_range", MILITARY_RULE_WARSHIP_HUNT_RANGE },
+    { "warship_patrol_extra_range", MILITARY_RULE_WARSHIP_PATROL_EXTRA_RANGE },
+    { "warship_patrol_radius", MILITARY_RULE_WARSHIP_PATROL_RADIUS },
+    { "ship_damaged_percentage", MILITARY_RULE_SHIP_DAMAGED_PERCENTAGE },
+    { "transport_evade_ticks", MILITARY_RULE_TRANSPORT_EVADE_TICKS },
+    { "transport_evade_range", MILITARY_RULE_TRANSPORT_EVADE_RANGE },
+    { "soldier_engage_radius", MILITARY_RULE_SOLDIER_ENGAGE_RADIUS },
+    { "soldier_mop_up_range", MILITARY_RULE_SOLDIER_MOP_UP_RANGE },
+    { "soldier_attack_formation_range", MILITARY_RULE_SOLDIER_ATTACK_FORMATION_RANGE },
+    { "criminal_wait_ticks", MILITARY_RULE_CRIMINAL_WAIT_TICKS },
+    { "criminal_speed_factor", MILITARY_RULE_CRIMINAL_SPEED_FACTOR },
+    { "cart_thief_flee_ticks", MILITARY_RULE_CART_THIEF_FLEE_TICKS },
+    { "cart_theft_amount", MILITARY_RULE_CART_THEFT_AMOUNT },
+    { "tomb_robber_killed_rating", MILITARY_RULE_TOMB_ROBBER_KILLED_RATING },
+    { 0, 0 },
+};
+
+static const config_field military_rule_fields[] = {
+    { "value", military_rules, 1, 1, 0, 10000, 0 },
+};
+
+static const config_storage military_rule_storage[] = {
+    { military_rules, sizeof(military_rules) },
+};
+
+const config_table military_rule_table = {
+    "military_rules.json",
+    "rule",
+    military_rule_names,
+    MILITARY_RULE_COUNT,
+    CONFIG_TABLE_COLUMNS(military_rule_fields, military_rule_storage),
+};
+
+static const config_field military_difficulty_fields[] = {
+    { "theft_percentage", &military_difficulties[0].theft_percentage, (int32_t) (sizeof(military_difficulty) / sizeof(int32_t)), 1, 0, 100, 0 },
+    { "tomb_robbery_rating", &military_difficulties[0].tomb_robbery_rating, (int32_t) (sizeof(military_difficulty) / sizeof(int32_t)), 1, -100, 0, 0 },
+};
+
+static const config_storage military_difficulty_storage[] = {
+    { military_difficulties, sizeof(military_difficulties) },
+};
+
+const config_table military_difficulty_table = {
+    "military_difficulty.json",
+    "difficulty",
+    config_difficulty_names,
+    DIFFICULTY_COUNT,
+    CONFIG_TABLE_COLUMNS(military_difficulty_fields, military_difficulty_storage),
+};
+
+static const config_field chariot_cart_offset_fields[] = {
+    { "dx", &chariot_cart_offsets[0].dx, (int32_t) (sizeof(military_offset) / sizeof(int32_t)), 1, INT8_MIN, INT8_MAX, 0 },
+    { "dy", &chariot_cart_offsets[0].dy, (int32_t) (sizeof(military_offset) / sizeof(int32_t)), 1, INT8_MIN, INT8_MAX, 0 },
+};
+
+static const config_storage chariot_cart_offset_storage[] = {
+    { chariot_cart_offsets, sizeof(chariot_cart_offsets) },
+};
+
+const config_table chariot_cart_offset_table = {
+    "chariot_cart_offsets.json",
+    "direction",
+    config_direction_names,
+    DIRECTION_COUNT,
+    CONFIG_TABLE_COLUMNS(chariot_cart_offset_fields, chariot_cart_offset_storage),
+};
+
+static const config_field transport_escape_fields[] = {
+    { "dx", &transport_escapes[0].dx[0], (int32_t) (sizeof(transport_escape) / sizeof(int32_t)), TRANSPORT_ESCAPE_POINTS, -30, 30, 0 },
+    { "dy", &transport_escapes[0].dy[0], (int32_t) (sizeof(transport_escape) / sizeof(int32_t)), TRANSPORT_ESCAPE_POINTS, -30, 30, 0 },
+};
+
+static const config_storage transport_escape_storage[] = {
+    { transport_escapes, sizeof(transport_escapes) },
+};
+
+const config_table transport_escape_table = {
+    "transport_escapes.json",
+    "direction",
+    config_direction_names,
+    DIRECTION_COUNT,
+    CONFIG_TABLE_COLUMNS(transport_escape_fields, transport_escape_storage),
+};
+
+static const config_field soldier_alternative_spot_fields[] = {
+    { "dx", &soldier_alternative_spots[0].dx, (int32_t) (sizeof(military_offset) / sizeof(int32_t)), 1, -10, 10, 0 },
+    { "dy", &soldier_alternative_spots[0].dy, (int32_t) (sizeof(military_offset) / sizeof(int32_t)), 1, -10, 10, 0 },
+};
+
+static const config_storage soldier_alternative_spot_storage[] = {
+    { soldier_alternative_spots, sizeof(soldier_alternative_spots) },
+};
+
+const config_table soldier_alternative_spot_table = {
+    "soldier_alternative_spots.json",
+    "spot",
+    0,
+    SOLDIER_ALTERNATIVE_SPOTS,
+    CONFIG_TABLE_COLUMNS(soldier_alternative_spot_fields, soldier_alternative_spot_storage),
+};
+
+int32_t military_rule(int32_t rule)
+{
+    return military_rules[rule];
 }

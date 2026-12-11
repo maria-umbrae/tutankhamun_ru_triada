@@ -45,20 +45,20 @@ static int32_t missile_defense(const figure *target, int32_t formation_id, int32
         int32_t type = legion->figure_type;
         if (type >= FIGURE_ARCHER && type <= FIGURE_INFANTRY) {
             if (!attack_is_same_direction(target->attack_direction, legion->direction)) {
-                defense -= military_rules[MILITARY_RULE_MISSILE_FACING_AWAY_PENALTY];
+                defense -= military_rule(MILITARY_RULE_MISSILE_FACING_AWAY_PENALTY);
             } else {
                 int32_t layout = legion->layout;
                 if (layout >= FORMATION_SINGLE_LINE_1 && layout <= FORMATION_SINGLE_LINE_2) {
-                    defense += military_rules[MILITARY_RULE_MISSILE_SINGLE_LINE_BONUS];
+                    defense += military_rule(MILITARY_RULE_MISSILE_SINGLE_LINE_BONUS);
                 } else if (layout == FORMATION_MOP_UP) {
-                    defense -= military_rules[MILITARY_RULE_MISSILE_MOP_UP_PENALTY];
+                    defense -= military_rule(MILITARY_RULE_MISSILE_MOP_UP_PENALTY);
                 }
             }
         } else if (type == FIGURE_CHARIOTEER) {
             if (!attack_is_same_direction(target->attack_direction, legion->direction)) {
-                defense -= military_rules[MILITARY_RULE_MISSILE_FACING_AWAY_PENALTY];
+                defense -= military_rule(MILITARY_RULE_MISSILE_FACING_AWAY_PENALTY);
             } else if (legion->layout == FORMATION_MOP_UP) {
-                defense -= military_rules[MILITARY_RULE_MISSILE_MOP_UP_PENALTY];
+                defense -= military_rule(MILITARY_RULE_MISSILE_MOP_UP_PENALTY);
             }
         }
     }
@@ -101,29 +101,29 @@ static int32_t experience_bonus(int32_t formation_id)
 
 static void missile_set_image(int32_t offset)
 {
-    figure *f = figure_get(figure_current_id);
-    figure_image_direction = f->direction - map_info.orientation * 2;
-    if (figure_image_direction < 0) {
-        figure_image_direction += MISSILE_IMAGE_DIRECTIONS;
+    figure *f = figure_current();
+    figure_image_direction_set(f->direction - map_info.orientation * 2);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (MISSILE_IMAGE_DIRECTIONS));
     }
-    f->image_id = image_group(IMAGE_GROUP_FIGURE_MISSILES) + offset + figure_image_direction;
+    f->image_id = image_group(IMAGE_GROUP_FIGURE_MISSILES) + offset + figure_image_direction_get();
 }
 
 static int32_t missile_fly(void)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     f->use_cross_country = 1;
     if (++f->progress_on_tile > MISSILE_FLIGHT_TICKS) {
         f->state = FIGURE_STATE_DEAD;
     }
-    return figure_movement_move_ticks_cross_country(figure_current_id, MISSILE_SPEED);
+    return figure_movement_move_ticks_cross_country(figure_current_id_get(), MISSILE_SPEED);
 }
 
 void figure_arrow_action(void)
 {
     int32_t ended = missile_fly();
-    int32_t target_id = missile_hit_target(figure_current_id);
-    figure *arrow = figure_get(figure_current_id);
+    int32_t target_id = missile_hit_target(figure_current_id_get());
+    figure *arrow = figure_current();
     if (target_id == 0) {
         if (ended) {
             arrow->state = FIGURE_STATE_DEAD;
@@ -134,14 +134,14 @@ void figure_arrow_action(void)
     figure *target = figure_get(target_id);
     int32_t formation_id = target->formation_id;
     int32_t bonus = (target->faction_id == city_current_player) ? experience_bonus(formation_id) : 0;
-    int32_t max_damage = figure_properties[target->type].max_damage;
-    int32_t defense = missile_defense(target, formation_id, figure_properties[target->type].missile_defense + bonus);
-    int32_t attack = figure_properties[arrow->type].missile_attack;
+    int32_t max_damage = figure_properties_of(target->type)->max_damage;
+    int32_t defense = missile_defense(target, formation_id, figure_properties_of(target->type)->missile_defense + bonus);
+    int32_t attack = figure_properties_of(arrow->type)->missile_attack;
     missile_damage_figure(target_id, target, formation_id, max_damage, missile_damage(attack, defense));
     arrow->state = FIGURE_STATE_DEAD;
     if (formation_id != 0) {
         formation *hit = formation_get(formation_id);
-        hit->missile_attack_timeout = (int16_t) military_rules[MILITARY_RULE_MISSILE_ATTACK_TIMEOUT];
+        hit->missile_attack_timeout = (int16_t) military_rule(MILITARY_RULE_MISSILE_ATTACK_TIMEOUT);
         hit->missile_attack_formation_id = figure_get(arrow->building_id)->formation_id;
     }
     missile_set_image(MISSILE_IMAGE_ARROW);
@@ -150,8 +150,8 @@ void figure_arrow_action(void)
 void figure_bolt_action(void)
 {
     int32_t ended = missile_fly();
-    int32_t target_id = map_figure_find_target(figure_current_id);
-    figure *bolt = figure_get(figure_current_id);
+    int32_t target_id = map_figure_find_target(figure_current_id_get());
+    figure *bolt = figure_current();
     if (target_id == 0) {
         if (ended) {
             bolt->state = FIGURE_STATE_DEAD;
@@ -162,9 +162,9 @@ void figure_bolt_action(void)
     figure *target = figure_get(target_id);
     int32_t formation_id = target->formation_id;
     int32_t bonus = (target->faction_id == city_current_player) ? experience_bonus(formation_id) : 0;
-    int32_t max_damage = figure_properties[target->type].max_damage;
-    int32_t defense = missile_defense(target, formation_id, figure_properties[target->type].missile_defense + bonus);
-    int32_t attack = figure_properties[bolt->type].missile_attack;
+    int32_t max_damage = figure_properties_of(target->type)->max_damage;
+    int32_t defense = missile_defense(target, formation_id, figure_properties_of(target->type)->missile_defense + bonus);
+    int32_t attack = figure_properties_of(bolt->type)->missile_attack;
     missile_damage_figure(target_id, target, formation_id, max_damage, missile_damage(attack, defense));
     bolt->state = FIGURE_STATE_DEAD;
     missile_set_image(MISSILE_IMAGE_BOLT);
@@ -182,15 +182,15 @@ static void spear_hit(figure *spear, int32_t target_id, int32_t shooter_id, int3
     } else if (target->faction_id == city_current_player && type == FIGURE_WARSHIP) {
         max_damage = target->ship_max_hit_points;
         if (target->action_state == FIGURE_ACTION_WARSHIP_DOCKED) {
-            bonus = military_rules[MILITARY_RULE_MISSILE_DOCKED_WARSHIP_BONUS];
+            bonus = military_rule(MILITARY_RULE_MISSILE_DOCKED_WARSHIP_BONUS);
         }
     } else {
         if (target->faction_id == city_current_player && type >= FIGURE_ARCHER && type <= FIGURE_CHARIOTEER) {
             bonus = experience_bonus(formation_id);
         }
-        max_damage = figure_properties[type].max_damage;
+        max_damage = figure_properties_of(type)->max_damage;
     }
-    int32_t defense = bonus + figure_properties[type].missile_defense;
+    int32_t defense = bonus + figure_properties_of(type)->missile_defense;
     if (defense >= MISSILE_MAX_DEFENSE) {
         defense = MISSILE_MAX_DEFENSE;
     }
@@ -206,7 +206,7 @@ static void spear_hit(figure *spear, int32_t target_id, int32_t shooter_id, int3
     } else {
         attack_type = spear->type;
     }
-    int32_t attack = figure_properties[attack_type].missile_attack;
+    int32_t attack = figure_properties_of(attack_type)->missile_attack;
     defense = missile_defense(target, formation_id, defense);
     int32_t damage = missile_damage(attack, defense);
     if (is_ship) {
@@ -222,7 +222,7 @@ static void spear_hit(figure *spear, int32_t target_id, int32_t shooter_id, int3
     } else {
         missile_damage_figure(target_id, target, formation_id, max_damage, damage);
         formation *hit = formation_get(formation_id);
-        hit->missile_attack_timeout = (int16_t) military_rules[MILITARY_RULE_MISSILE_ATTACK_TIMEOUT];
+        hit->missile_attack_timeout = (int16_t) military_rule(MILITARY_RULE_MISSILE_ATTACK_TIMEOUT);
         hit->missile_attack_formation_id = (int16_t) shooter_formation;
     }
     spear->state = FIGURE_STATE_DEAD;
@@ -230,24 +230,24 @@ static void spear_hit(figure *spear, int32_t target_id, int32_t shooter_id, int3
 
 static void spear_set_image(figure *spear, int32_t shooter_formation)
 {
-    figure_image_direction = spear->direction - map_info.orientation * 4;
-    if (figure_image_direction < 0) {
-        figure_image_direction += SPEAR_IMAGE_DIRECTIONS;
+    figure_image_direction_set(spear->direction - map_info.orientation * 4);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (SPEAR_IMAGE_DIRECTIONS));
     }
     if (spear->type == FIGURE_ENEMY_ARCHER && formation_get(shooter_formation)->enemy_type == 4) {
-        spear->image_id = image_group(IMAGE_GROUP_FIGURE_ENEMY_SPEAR) + figure_image_direction;
-        spear->cart_image_id = image_group(IMAGE_GROUP_FIGURE_ENEMY_SPEAR_SHADOW) + figure_image_direction;
+        spear->image_id = image_group(IMAGE_GROUP_FIGURE_ENEMY_SPEAR) + figure_image_direction_get();
+        spear->cart_image_id = image_group(IMAGE_GROUP_FIGURE_ENEMY_SPEAR_SHADOW) + figure_image_direction_get();
         return;
     }
-    spear->image_id = image_group(IMAGE_GROUP_FIGURE_HUNTER_SPEAR) + figure_image_direction;
-    spear->cart_image_id = image_group(IMAGE_GROUP_FIGURE_HUNTER_SPEAR_SHADOW) + figure_image_direction;
+    spear->image_id = image_group(IMAGE_GROUP_FIGURE_HUNTER_SPEAR) + figure_image_direction_get();
+    spear->cart_image_id = image_group(IMAGE_GROUP_FIGURE_HUNTER_SPEAR_SHADOW) + figure_image_direction_get();
 }
 
 void figure_spear_action(void)
 {
     int32_t ended = missile_fly();
-    int32_t target_id = missile_hit_target(figure_current_id);
-    figure *spear = figure_get(figure_current_id);
+    int32_t target_id = missile_hit_target(figure_current_id_get());
+    figure *spear = figure_current();
     int32_t shooter_id = spear->building_id;
     int32_t shooter_formation = figure_get(shooter_id)->formation_id;
     if (target_id != 0) {
@@ -262,7 +262,7 @@ int32_t soldier_find_enemy(int32_t x, int32_t y, int32_t max_distance, int32_t f
 {
     int32_t result = 0;
     int32_t attack_formation = formation_get(figure_get(figure_id)->formation_id)->attack_formation_id;
-    figure_search_best_distance = 10000;
+    figure_search_best_distance_set(10000);
     for (int32_t id = 1; id < MAX_FIGURES; id++) {
         const figure *f = figure_get(id);
         if (f->state != FIGURE_STATE_ALIVE || f->action_state == FIGURE_ACTION_CORPSE) {
@@ -284,8 +284,8 @@ int32_t soldier_find_enemy(int32_t x, int32_t y, int32_t max_distance, int32_t f
         if (f->targeted_by_figure_id != 0) {
             distance *= 2;
         }
-        if (distance < figure_search_best_distance) {
-            figure_search_best_distance = distance;
+        if (distance < figure_search_best_distance_get()) {
+            figure_search_best_distance_set(distance);
             result = id;
         }
     }

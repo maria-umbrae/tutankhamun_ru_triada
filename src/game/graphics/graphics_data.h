@@ -129,8 +129,6 @@ extern uint8_t g_multiline_flag;
 
 extern int32_t capture_cursor_position[20];
 
-extern char string_number_buffer[256];
-
 extern char tmp_line_buffer[2204];
 
 extern int32_t dash_blink_frame;
@@ -142,6 +140,8 @@ extern int32_t screen_height;
 extern int32_t g_screen_height;
 
 extern int32_t g_screen_width;
+
+extern uint16_t *screen_rgb565_ptr;
 
 extern uint8_t g_force_refresh;
 

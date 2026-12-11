@@ -85,6 +85,7 @@ static const char text_need_body[] = "Please write a description of at least 10 
 static const char text_sending[] = "Sending...";
 static const char text_sent[] = "Sent, thank you! The screenshot and the log went with it.";
 static const char text_failed[] = "Could not send it";
+static const char text_public[] = "It becomes a public GitHub issue, with a screenshot and the log.";
 
 static struct {
     char title[TITLE_MAX + 2];
@@ -107,7 +108,7 @@ static int32_t sidebar_button_shown(void)
 static int32_t inside(int32_t x, int32_t y, int32_t width, int32_t height);
 
 // the frame around the icon: x, y, width, height on the screen
-static void sidebar_button_box(int32_t *box)
+void report_bug_sidebar_button_box(int32_t *box)
 {
     const image_header *header = image_header_get(image_group(SIDEBAR_BUTTON_GROUP));
     int32_t width = header->width + 2 * SIDEBAR_BUTTON_PADDING;
@@ -123,7 +124,7 @@ void report_bug_sidebar_button_draw(void)
         return;
     }
     int32_t box[4];
-    sidebar_button_box(box);
+    report_bug_sidebar_button_box(box);
     if (box[1] + box[3] > g_screen_height) {
         return;
     }
@@ -138,7 +139,7 @@ int32_t report_bug_sidebar_button_handle(void)
         return 0;
     }
     int32_t box[4];
-    sidebar_button_box(box);
+    report_bug_sidebar_button_box(box);
     if (box[1] + box[3] > g_screen_height || !inside(box[0], box[1], box[2], box[3])) {
         return 0;
     }
@@ -340,6 +341,8 @@ void report_bug_draw(void)
             snprintf(status, sizeof(status), "%s", form.status);
         }
         text_draw_centered((const uint8_t *) status, x, y + STATUS_Y, FORM_WIDTH, font_black(), 0);
+    } else {
+        text_draw_centered((const uint8_t *) text_public, x, y + STATUS_Y, FORM_WIDTH, font_black(), 0);
     }
     draw_button(x + MARGIN, y + ACTION_Y, ACTION_WIDTH, text_send, 0);
     draw_button(x + FORM_WIDTH - MARGIN - ACTION_WIDTH, y + ACTION_Y, ACTION_WIDTH, text_cancel, 0);

@@ -8,6 +8,7 @@
 #ifndef FIGURE_FORMATION_H
 #define FIGURE_FORMATION_H
 
+#include "figure/formation_layout_types.h"
 #include "figure/formation_types.h"
 #include "window/window_data.h"
 #include <stdint.h>
@@ -91,8 +92,6 @@ enum formation_morale {
     FORMATION_MONTHS_AWAY_MAX = 100,
     FORMATION_DEATH_SHARE_STEPS = 5,
 };
-
-extern int32_t formation_morale_rules[FORMATION_MORALE_RULE_COUNT];
 
 enum formation_timing {
     FORMATION_RECENT_FIGHT_TICKS = 6,
@@ -178,5 +177,13 @@ void formation_update_morale_after_death(int32_t formation_id);
 void formation_change_all_legion_morale(int32_t amount);
 void formation_change_all_enemy_morale(int32_t amount);
 int32_t formation_find_closest_academy(int32_t formation_id);
+
+int32_t formation_move_result_x_get(void);
+void formation_move_result_x_set(int32_t value);
+int32_t formation_move_result_y_get(void);
+void formation_move_result_y_set(int32_t value);
+int32_t figure_unused_counter_get(void);
+void figure_unused_counter_set(int32_t value);
+enemy_army_totals_record *enemy_army_totals_get(void);
 
 #endif

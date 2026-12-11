@@ -18,21 +18,22 @@
 // takes a confirming second tap and has a cancel button (widget/touch_construction.c).
 
 #include "app/play.h"
+#include "app/app_platform.h"
 
 #include "app/app_files.h"
 #include "app/app_icon.h"
+#include "app/app_screen.h"
 #include "app/media_lib.h"
 #include "app/play_cursors.h"
 #include "building/building_data.h"
 #include "graphics/graphics_data.h"
 #include "input/input_data.h"
 #include "io/game_file.h"
-#include "platform/platform_data.h"
+#include "host/host_data.h"
 #include "window/window_data.h"
 #include "window/window_id.h"
 #include "game/discord_presence.h"
 #include "graphics/screen_fade.h"
-#include "platform/platform_screen.h"
 #include "platform/platform_dialog.h"
 #include "platform/platform_input.h"
 #include "platform/platform_time.h"
@@ -45,6 +46,8 @@
 #include "window/display_resolution_list.h"
 #include "window/free_play.h"
 #include "window/window_proc.h"
+#include "widget/city_viewport.h"
+#include "widget/screen_layout.h"
 #include "widget/touch_construction.h"
 
 #if defined(_WIN32)
@@ -52,12 +55,34 @@
 #include <mmsystem.h>
 #include <intrin.h>
 #endif
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "SDL.h"
+
+#if defined(__EMSCRIPTEN__)
+// In the browser a frame ends by giving the page its turn until the next animation frame (ASYNCIFY unwinds the game's
+// loop and comes back into it): the canvas is shown, the events come in, and the frames keep the display's pace as
+// the vsync of the other systems does. A hidden tab gets no animation frames: a timer of a quarter second goes on then.
+EM_ASYNC_JS(void, browser_next_frame, (void), {
+    await new Promise(function(resolve) {
+        var done = false;
+        var finish = function() {
+            if (!done) {
+                done = true;
+                resolve();
+            }
+        };
+        requestAnimationFrame(finish);
+        setTimeout(finish, 250);
+    });
+});
+#endif
 #if defined(_WIN32)
 #include "SDL_syswm.h"
 #endif
@@ -280,6 +305,8 @@ static bool play_message_peek(platform_message *msg, uint32_t first, uint32_t la
 {
 #if defined(_MSC_VER)
     void *caller = _ReturnAddress();
+#elif defined(__EMSCRIPTEN__)
+    void *caller = 0; // WebAssembly has no return addresses to read (the log line alone tells of the peek)
 #else
     void *caller = __builtin_return_address(0);
 #endif
@@ -584,12 +611,13 @@ static void text_event(const char *text)
     }
 }
 
-#if defined(__ANDROID__)
+#if defined(APP_TOUCH)
 enum touch_state {
     TOUCH_NONE = 0,
     TOUCH_PENDING = 1,
     TOUCH_DRAG = 2,
     TOUCH_DONE = 3,
+    TOUCH_PAN = 4,
 };
 
 enum touch_limits {
@@ -598,7 +626,13 @@ enum touch_limits {
 };
 
 enum android_screen {
-    ANDROID_SCREEN_HEIGHT = 720,
+    ANDROID_SCREEN_SCALE = 2,
+    ANDROID_SCREEN_MIN_HEIGHT = 480,
+    ANDROID_SCREEN_MIN_WIDTH = 640,
+    ANDROID_HEIGHT_SEARCH = 120,
+    ANDROID_ROW_STEP = VIEWPORT_TILE_HEIGHT / 2,
+    ANDROID_COLUMN_STEP = VIEWPORT_TILE_WIDTH + 2,
+    ANDROID_SIDEBAR_SPACE = SCREEN_LAYOUT_SIDEBAR_EXPANDED_WIDTH - 2,
 };
 
 enum text_field_area {
@@ -681,7 +715,19 @@ static struct {
     uint32_t down_ms;
     int32_t release_message;
     int32_t release_key;
+    int32_t can_pan;
+    int32_t pan_x;
+    int32_t pan_y;
 } touch;
+
+static void touch_pan(int32_t x, int32_t y)
+{
+    int32_t dx = x - touch.pan_x;
+    int32_t dy = y - touch.pan_y;
+    touch_map_pan(&dx, &dy);
+    touch.pan_x = x - dx;
+    touch.pan_y = y - dy;
+}
 
 static void touch_left_down(int32_t x, int32_t y)
 {
@@ -734,6 +780,9 @@ static bool touch_event(const SDL_Event *e)
             touch.x = e->button.x;
             touch.y = e->button.y;
             touch.down_ms = SDL_GetTicks();
+            touch.can_pan = touch_map_pan_allowed(touch.x, touch.y);
+            touch.pan_x = touch.x;
+            touch.pan_y = touch.y;
             mouse_message(PLATFORM_MSG_MOUSE_MOVE, touch.x, touch.y);
             return true;
         case SDL_MOUSEMOTION:
@@ -741,8 +790,15 @@ static bool touch_event(const SDL_Event *e)
                 return false;
             }
             if (touch.state == TOUCH_PENDING && touch_moved_far(e->motion.x, e->motion.y)) {
-                touch.state = TOUCH_DRAG;
-                touch_left_down(touch.x, touch.y);
+                if (touch.can_pan) {
+                    touch.state = TOUCH_PAN;
+                } else {
+                    touch.state = TOUCH_DRAG;
+                    touch_left_down(touch.x, touch.y);
+                }
+            }
+            if (touch.state == TOUCH_PAN) {
+                touch_pan(e->motion.x, e->motion.y);
             }
             mouse_message(PLATFORM_MSG_MOUSE_MOVE, e->motion.x, e->motion.y);
             return true;
@@ -780,15 +836,40 @@ static void android_display_size(play_display_request *request)
     }
     int32_t long_side = desktop.w > desktop.h ? desktop.w : desktop.h;
     int32_t short_side = desktop.w > desktop.h ? desktop.h : desktop.w;
-    int32_t height = short_side < ANDROID_SCREEN_HEIGHT ? short_side : ANDROID_SCREEN_HEIGHT;
-    request->height = height;
-    request->width = ((height * long_side) / short_side) & ~1;
+    int32_t target = short_side / ANDROID_SCREEN_SCALE;
+    if (target < ANDROID_SCREEN_MIN_HEIGHT) {
+        target = short_side < ANDROID_SCREEN_MIN_HEIGHT ? short_side : ANDROID_SCREEN_MIN_HEIGHT;
+    }
+    request->height = target;
+    request->width = ((target * long_side) / short_side) & ~1;
+    // The city view takes whole tile columns and rows: a width of the sidebar plus whole columns and a height of
+    // whole rows leave no filler strips by the sidebar and only the thinnest black bar below the view. Among the
+    // heights a little under the target, the one whose width comes closest to the screen's shape is taken.
+    int32_t best_error = -1;
+    for (int32_t height = target - (target % ANDROID_ROW_STEP); height >= target - ANDROID_HEIGHT_SEARCH; height -= ANDROID_ROW_STEP) {
+        if (height < ANDROID_SCREEN_MIN_HEIGHT) {
+            break;
+        }
+        int32_t exact = (height * long_side) / short_side;
+        int32_t columns = (exact - ANDROID_SIDEBAR_SPACE + ANDROID_COLUMN_STEP / 2) / ANDROID_COLUMN_STEP;
+        int32_t width = ANDROID_SIDEBAR_SPACE + columns * ANDROID_COLUMN_STEP;
+        if (width < ANDROID_SCREEN_MIN_WIDTH) {
+            continue;
+        }
+        int32_t error = width * short_side - height * long_side;
+        error = error < 0 ? -error : error;
+        if (best_error < 0 || error < best_error) {
+            best_error = error;
+            request->width = width;
+            request->height = height;
+        }
+    }
 }
 #endif
 
 static void handle_event(const SDL_Event *e)
 {
-#if defined(__ANDROID__)
+#if defined(APP_TOUCH)
     if (touch_event(e)) {
         return;
     }
@@ -916,13 +997,13 @@ static void deliver_posted_keys(void)
 static void frame_begin(void)
 {
     SDL_Event e;
-#if defined(__ANDROID__)
+#if defined(APP_TOUCH)
     touch_release();
 #endif
     while (SDL_PollEvent(&e)) {
         handle_event(&e);
     }
-#if defined(__ANDROID__)
+#if defined(APP_TOUCH)
     touch_long_press();
     text_field_frame();
 #endif
@@ -931,8 +1012,11 @@ static void frame_begin(void)
 
 static void frame_end(void)
 {
-    platform_screen_update();
+    app_screen_update();
     platform_screen_render();
+#if defined(__EMSCRIPTEN__)
+    browser_next_frame();
+#endif
     if (game_quit_request == 1) {
         play.quit = 1;
     }
@@ -1089,7 +1173,7 @@ int32_t play_display_prepare(const play_display_request *command_line)
     if (command_line->fullscreen >= 0) {
         request.fullscreen = command_line->fullscreen;
     }
-#if defined(__ANDROID__)
+#if defined(APP_TOUCH)
     if (request.width <= 0 || request.height <= 0) {
         android_display_size(&request);
     }
@@ -1159,7 +1243,7 @@ static void display_remember_if_changed(void)
 int32_t play_run(const char *save)
 {
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
-#if defined(__ANDROID__)
+#if defined(APP_TOUCH)
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     touch_construction_enabled = 1;
 #endif
@@ -1195,7 +1279,7 @@ int32_t play_run(const char *save)
     if (save) {
         play_load_save(save);
     }
-#if !defined(__ANDROID__)
+#if !defined(APP_TOUCH)
     SDL_StartTextInput();
 #endif
     while (!play.quit) {

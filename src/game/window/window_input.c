@@ -26,9 +26,10 @@
 #include "graphics/image_buttons.h"
 #include "graphics/layout_buttons.h"
 #include "input/input_data.h"
+#include "map/grid.h"
 #include "platform/log.h"
 #include "platform/platform_time.h"
-#include "platform/platform_win.h"
+#include "host/host_window.h"
 #include "video/bink.h"
 #include "video/smacker.h"
 #include "video/video_data.h"
@@ -46,8 +47,10 @@
 #include "window/building_info_military.h"
 #include "window/building_info_ships.h"
 #include "window/display_resolution_list.h"
+#include "window/language_options.h"
 #include "window/empire_scroll.h"
 #include "window/empire_window.h"
+#include "window/engine_switch.h"
 #include "window/file_dialog_buttons.h"
 #include "window/free_play.h"
 #include "window/high_scores.h"
@@ -56,6 +59,7 @@
 #include "window/main_menu_links.h"
 #include "window/main_menu_version.h"
 #include "window/report_bug.h"
+#include "widget/touch_pause.h"
 #include "window/map_selection.h"
 #include "window/message_dialog.h"
 #include "window/message_list.h"
@@ -136,6 +140,9 @@ static int32_t city_overlay_window(on_click_fn on_click)
 static void input_front_menu(void)
 {
     if (window_free_play_handle_input()) {
+        return;
+    }
+    if (engine_switch_handle_input()) {
         return;
     }
     if (main_menu_links_handle_mouse()) {
@@ -301,6 +308,10 @@ static void input_city(void)
             window_ui_redraw = 1;
             return;
         }
+        if (touch_pause_button_handle() != 0) {
+            window_ui_redraw = 1;
+            return;
+        }
         if (report_bug_sidebar_button_handle() != 0) {
             window_ui_redraw = 1;
             return;
@@ -396,12 +407,12 @@ static void input_overlay_menu(void)
     if (generic_buttons(city_view_width_expanded - 170, build_menu_y_offset + 32, build_menu_buttons.overlay_menu, 10, &focus_button_id) != 0) {
         return;
     }
-    overlay_menu_handle_submenu();
-    if (overlay_submenu_open == 0) {
+    if (overlay_submenu_open != 0
+        && generic_buttons(city_view_width_expanded - 348, build_menu_y_offset + 32 + overlay_submenu_index * 24, build_menu_buttons.overlay_submenu,
+               overlay_submenu_count, &focus_button_id_secondary) != 0) {
         return;
     }
-    generic_buttons(city_view_width_expanded - 348, build_menu_y_offset + 32 + overlay_submenu_index * 24, build_menu_buttons.overlay_submenu, overlay_submenu_count,
-        &focus_button_id_secondary);
+    overlay_menu_handle_submenu();
 }
 static void input_message_video(void)
 {
@@ -509,6 +520,9 @@ static void input_text_dialog(int32_t slot, on_accept_fn on_accept, int32_t back
 static void input_empire(void)
 {
     empire_scroll_map(scroll_get_direction());
+    if (empire_scroll_drag()) {
+        return;
+    }
     if (image_buttons(20, g_screen_height - 44, empire_help_button.buttons, 1, 10) != 0) {
         return;
     }
@@ -934,6 +948,9 @@ void window_handle_input_dispatch(void)
             return;
         case WINDOW_GAME_OPTIONS:
             input_dialog_arrows(build_menu_buttons.game_options, 14, 0, 0, 0, 0);
+            return;
+        case WINDOW_LANGUAGE_OPTIONS:
+            input_dialog_arrows(language_options_buttons(), language_options_button_count(), 0, 0, 0, 0);
             return;
         case WINDOW_DIFFICULTY_OPTIONS:
             input_difficulty();

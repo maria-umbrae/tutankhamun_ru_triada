@@ -6,6 +6,7 @@
 
 #include "building/building_data.h"
 #include "city/resource_type.h"
+#include "figure/figure.h"
 #include "figure/figure_data.h"
 #include "map/grid.h"
 #include <stdint.h>
@@ -13,10 +14,10 @@
 static inline int32_t carrier_image_direction(int32_t direction)
 {
     int32_t dir = direction - map_info.orientation;
-    figure_image_direction = dir;
+    figure_image_direction_set(dir);
     if (dir < 0) {
         dir += DIRECTION_COUNT;
-        figure_image_direction = dir;
+        figure_image_direction_set(dir);
     }
     return dir;
 }

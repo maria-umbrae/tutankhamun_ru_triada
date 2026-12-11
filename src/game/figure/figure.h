@@ -12,10 +12,29 @@
 #include <stddef.h>
 #include <stdint.h>
 
-static inline figure *figure_get(int32_t id)
-{
-    return &city_figures.records[id];
-}
+int32_t figure_current_id_get(void);
+void figure_current_id_set(int32_t value);
+int32_t figure_highest_id_get(void);
+void figure_highest_id_set(int32_t value);
+int32_t figure_image_direction_get(void);
+void figure_image_direction_set(int32_t value);
+int32_t figure_created_sequence_get(void);
+void figure_created_sequence_set(int32_t value);
+int32_t *figure_created_sequence_ptr(void);
+int32_t figure_search_best_distance_get(void);
+void figure_search_best_distance_set(int32_t value);
+uint8_t figure_corpse_offset(int32_t index);
+int8_t figure_cart_offset(int32_t index);
+// the bytes the original lays after the formations: four figure counters, then the figure table; 0 past those
+uint8_t *figure_bytes_past_formations(int32_t offset);
+
+// the whole table (the records, then the route paths), for the readers by byte offset and the saved game's chunks
+figure_table *figure_table_get(void);
+figure *figure_get(int32_t id);
+// the figure at figure_current_id, the one the figure loop is at
+figure *figure_current(void);
+// MAX_PATHS paths of MAX_PATH_LENGTH directions
+uint8_t *figure_route_paths(void);
 
 int32_t figure_route_get_first_available(int32_t figure_id, int32_t *path_id);
 void figure_route_remove(int32_t figure_id);

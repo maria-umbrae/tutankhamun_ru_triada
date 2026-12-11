@@ -3,6 +3,7 @@
 // directory search (--find-game-dir).
 
 #include "app/app_files.h"
+#include "app/app_platform.h"
 #include "app/game_dir.h"
 #include "app/image.h"
 #include "app/media_lib.h"
@@ -15,13 +16,27 @@
 #include "platform/platform_file.h"
 #include "platform/updater.h"
 #include "platform/version.h"
+#include "text/lang_pack.h"
 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "SDL.h"
+
+#if defined(APP_IOS)
+// UIKit starts the program: SDL's main (SDL2main) calls this main, renamed SDL_main
+#include "SDL_main.h"
+#endif
+
 static const char PLAY_LOG_NAME[] = "tutankhamun_play.log";
+
+static int32_t update_check_off(void)
+{
+    char ini[PLATFORM_PATH_MAX];
+    return app_ini_path(ini, sizeof(ini)) && app_ini_read_int(ini, "update", "check", 1) == 0;
+}
 
 static int32_t names_exe(const char *path)
 {
@@ -84,6 +99,17 @@ static int32_t find_game_dir(game_dir_sources *sources, game_dir_choice *choice)
     sources->ini = 0;
     return game_dir_pick_android(ini, choice);
 }
+#elif defined(APP_IOS)
+static int32_t find_game_dir(game_dir_sources *sources, game_dir_choice *choice)
+{
+    static char tried[4096];
+    game_dir_sources_of_system(sources, 0);
+    if (game_dir_find_ios(sources, choice, tried, sizeof(tried))) {
+        return 1;
+    }
+    game_dir_report_not_found(tried, 1);
+    return 0;
+}
 #else
 static int32_t find_game_dir(game_dir_sources *sources, game_dir_choice *choice)
 {
@@ -129,6 +155,22 @@ static void default_log_path(char *path, size_t size)
 #endif
 }
 
+static void run_frame_and_log(void)
+{
+    game_run_frame();
+    platform_log_flush_due();
+}
+
+static int SDLCALL log_flush_on_leave(void *data, SDL_Event *event)
+{
+    (void) data;
+    if (event->type == SDL_APP_WILLENTERBACKGROUND || event->type == SDL_APP_TERMINATING || event->type == SDL_APP_LOWMEMORY ||
+        event->type == SDL_QUIT) {
+        platform_log_flush();
+    }
+    return 1;
+}
+
 static int32_t parse_size(const char *text, int32_t *width, int32_t *height)
 {
     char rest;
@@ -150,7 +192,7 @@ static void print_usage(void)
 {
     fprintf(stderr,
         "usage: tutankhamun [game dir] [save.sav] [--log file] [--size WxH] [--window | --fullscreen] [--cursor-scale N] [--discord-log]\n"
-        "                   [--no-update] [--no-video]\n"
+        "                   [--no-update] [--no-video] [--language en|de|fr|it|es|pl]\n"
         "       tutankhamun --export-configs <dir> | --check-configs <dir>\n"
         "       tutankhamun --find-game-dir [--system] [--ini file] [--here dir] [--steam root] [--gog dir]... [...]\n"
         "(the game directory holds the game's Data folder; a path ending in .exe stands for its folder)\n");
@@ -178,6 +220,11 @@ static int32_t play_main(int32_t argc, char **argv, int32_t first)
         } else if (strcmp(argv[i], "--cursor-scale") == 0 && i + 1 < argc) {
             if (!parse_cursor_scale(argv[++i], &cursor_scale_percent)) {
                 fprintf(stderr, "--cursor-scale must be followed by 1, 1.5 or 2, not %s\n", argv[i]);
+                return 1;
+            }
+        } else if (strcmp(argv[i], "--language") == 0 && i + 1 < argc) {
+            if (!lang_pack_request(argv[++i])) {
+                fprintf(stderr, "--language must be followed by %s, not %s\n", lang_pack_codes(), argv[i]);
                 return 1;
             }
         } else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc) {
@@ -216,9 +263,13 @@ static int32_t play_main(int32_t argc, char **argv, int32_t first)
     }
     platform_log_open(log_path);
     platform_log("port: %s", version_text());
+    if (update_check_off()) {
+        updater_disable();
+    }
     updater_start();
-    static const play_host host = { platform_log, game_run_tick, game_run_frame };
+    static const play_host host = { platform_log, game_run_tick, run_frame_and_log };
     play_bind(&host);
+    SDL_AddEventWatch(log_flush_on_leave, 0);
     play_cursors_set_scale(cursor_scale_percent);
     app_report_no_configs_in_box();
     static game_dir_sources sources;
@@ -229,6 +280,11 @@ static int32_t play_main(int32_t argc, char **argv, int32_t first)
         }
         game_dir = found.dir;
     }
+#if defined(__ANDROID__)
+    if (!log) {
+        platform_log_move(PLAY_LOG_NAME);
+    }
+#endif
     play_display_request request = { size_width, size_height, start_fullscreen };
     app_request_display_mode(play_display_prepare(&request));
     if (!prepare(game_dir)) {

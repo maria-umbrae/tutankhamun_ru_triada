@@ -15,9 +15,11 @@
 #include "building/building_type.h"
 #include "city/city_player.h"
 #include "core/calc.h"
+#include "core/config.h"
 #include "core/crt_compat.h"
 #include "core/random.h"
 #include "figure/animals_internal.h"
+#include "figure/animals_wild.h"
 #include "figure/boats.h"
 #include "figure/figure.h"
 #include "figure/figure_action.h"
@@ -37,7 +39,35 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-int32_t animal_rules[ANIMAL_RULE_COUNT] = {
+static animal_offset hippo_water_steps[8] = {
+    { 0, -1 },
+    { 1, -1 },
+    { 1, 0 },
+    { 1, 1 },
+    { 0, 1 },
+    { -1, 1 },
+    { -1, 0 },
+    { -1, -1 },
+};
+static animal_offset crocodile_water_steps[8] = {
+    { 0, -1 },
+    { 1, -1 },
+    { 1, 0 },
+    { 1, 1 },
+    { 0, 1 },
+    { -1, 1 },
+    { -1, 0 },
+    { -1, -1 },
+};
+
+static int32_t animal_threat_types[8] = { 73, 82, 83, 84, 102, 103, 104 };
+static int32_t animal_prey_types[7] = { 70, 68, 69, -228, -1, 228, 1 };
+static int32_t hippo_water_grid_offsets[9] = { -228, -227, 1, 229, 228, 227, -1, -229 };
+static int32_t hippo_actions[4] = { 19, 18, 26, 25 };
+static int32_t crocodile_water_grid_offsets[8] = { -228, -227, 1, 229, 228, 227, -1, -229 };
+static int32_t crocodile_actions[2] = { 19, 18 };
+
+static int32_t animal_rules[ANIMAL_RULE_COUNT] = {
     [ANIMAL_RULE_DYING_TICKS] = 500,
     [ANIMAL_RULE_NO_TILE_WAIT_TICKS] = 100,
     [ANIMAL_RULE_FERRY_WAIT_TICKS] = 100,
@@ -64,7 +94,7 @@ int32_t animal_rules[ANIMAL_RULE_COUNT] = {
     [ANIMAL_RULE_REED_GATHERER_REEDS_LOAD] = 50,
 };
 
-animal_choice animal_choices[ANIMAL_CHOICE_COUNT] = {
+static animal_choice animal_choices[ANIMAL_CHOICE_COUNT] = {
     [ANIMAL_CHOICE_HIPPO_IDLE] = { { 50, 50, 0, 0 } },
     [ANIMAL_CHOICE_HIPPO_OTHER] = { { 29, 70, 0, 1 } },
     [ANIMAL_CHOICE_HIPPO_IN_WATER] = { { 75, 5, 20, 0 } },
@@ -181,7 +211,7 @@ int32_t predator_prey_on_tile_at(int32_t grid_offset, int32_t predator_id)
         figure *f = figure_get(id);
         if (predator_id != id && f->state && f->action_state != FIGURE_ACTION_CORPSE) {
             int32_t type = f->type;
-            if (figure_properties[type].category && figure_get(predator_id)->type != type && !figure_is_boat(type)) {
+            if (figure_properties_of(type)->category && figure_get(predator_id)->type != type && !figure_is_boat(type)) {
                 return id;
             }
         }
@@ -574,7 +604,7 @@ void crocodile_choose_next_action(int32_t figure_id)
 
 void figure_seagulls_action(void)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     f->terrain_usage = TERRAIN_USAGE_ANY;
     f->is_ghost = 1;
     f->use_cross_country = 1;
@@ -585,7 +615,7 @@ int32_t hunter_find_prey_target(int32_t x, int32_t y, int32_t max_path_length)
     int32_t grid_offsets[HUNTER_PREY_CANDIDATES];
     int32_t ids[HUNTER_PREY_CANDIDATES];
     int32_t count = 0;
-    figure *hunter = figure_get(figure_current_id);
+    figure *hunter = figure_current();
     for (int32_t id = 1; id < MAX_FIGURES; id++) {
         figure *f = figure_get(id);
         if (f->state == FIGURE_STATE_ALIVE && figure_is_herd_animal(f->type) && f->action_state != FIGURE_ACTION_CORPSE &&
@@ -600,7 +630,7 @@ int32_t hunter_find_prey_target(int32_t x, int32_t y, int32_t max_path_length)
     if (count) {
         int32_t index = map_routing_citizen_find_first_of_prefer_roads(x, y, grid_offsets, count);
         if (index && hunter->routing_path_length <= max_path_length) {
-            figure_route_remove(figure_current_id);
+            figure_route_remove(figure_current_id_get());
             return ids[index - 1];
         }
     }
@@ -613,7 +643,7 @@ static void hunter_spear_set_image(figure *f)
     if (dir < 0) {
         dir += 32;
     }
-    figure_image_direction = dir;
+    figure_image_direction_set(dir);
     if (scenario_data.climate_type == CLIMATE_CENTRAL) {
         f->image_id = f->animation_frame + image_group(IMAGE_GROUP_FIGURE_HUNTER_SPEAR_CENTRAL);
         f->cart_image_id = 0;
@@ -625,7 +655,7 @@ static void hunter_spear_set_image(figure *f)
 
 void figure_hunter_spear_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->use_cross_country = 1;
     if (++f->progress_on_tile > HUNTER_SPEAR_FLIGHT_TICKS) {
@@ -682,7 +712,7 @@ static void hunter_target(figure *f, int32_t prey_id, int32_t set_action)
     f->destination_x = prey->x;
     f->destination_y = prey->y;
     f->prey_figure_id = (int16_t) prey_id;
-    figure_route_remove(figure_current_id);
+    figure_route_remove(figure_current_id_get());
     if (prey->action_state != FIGURE_ACTION_HERD_HUNTED) {
         prey->animal.hunter_building_id = f->building_id;
         if (set_action) {
@@ -693,13 +723,13 @@ static void hunter_target(figure *f, int32_t prey_id, int32_t set_action)
 
 void figure_hunter_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     int32_t shoot_frame = 0;
     f->terrain_usage = TERRAIN_USAGE_PREFER_ROADS;
     f->use_cross_country = 0;
     f->is_ghost = 0;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     if (building_get(f->building_id)->state != BUILDING_STATE_IN_USE) {
         f->state = FIGURE_STATE_DEAD;
         return;
@@ -879,9 +909,9 @@ void figure_hunter_action(void)
             f->action_state = FIGURE_ACTION_HUNTER_LOOK_FOR_PREY;
             break;
     }
-    figure_image_direction = f->direction - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += 8;
+    figure_image_direction_set(f->direction - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (8));
     }
     int32_t walk, corpse, attack, attack_hunt, shoot, take, carry, carry_still;
     switch (scenario_data.climate_type) {
@@ -916,10 +946,10 @@ void figure_hunter_action(void)
             carry_still = IMAGE_GROUP_FIGURE_HUNTER_DESERT_CARRY;
             break;
     }
-    int32_t dir = figure_image_direction;
+    int32_t dir = figure_image_direction_get();
     switch (f->action_state) {
         case FIGURE_ACTION_CORPSE:
-            f->image_id = figure_corpse_offsets[f->wait_ticks / 2] + image_group(corpse);
+            f->image_id = figure_corpse_offset(f->wait_ticks / 2) + image_group(corpse);
             return;
         case FIGURE_ACTION_ATTACK:
             if (f->action_state_before_attack != FIGURE_ACTION_HUNTER_RETURN_WITH_PREY) {
@@ -964,12 +994,12 @@ static int32_t gatherer_can_cut_here(const figure *f)
 
 void figure_lumberjack_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->terrain_usage = TERRAIN_USAGE_PREFER_ROADS;
     f->is_ghost = 0;
     int32_t home_id = f->building_id;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     if (building_get(home_id)->state != BUILDING_STATE_IN_USE) {
         f->state = FIGURE_STATE_DEAD;
         return;
@@ -989,7 +1019,7 @@ void figure_lumberjack_action(void)
             break;
         case FIGURE_ACTION_WAIT_FOR_FERRY:
             f->animation_frame = 0;
-            f->image_id = image_group(IMAGE_GROUP_FIGURE_LUMBERJACK) + figure_image_direction;
+            f->image_id = image_group(IMAGE_GROUP_FIGURE_LUMBERJACK) + figure_image_direction_get();
             if (++f->wait_ticks > animal_rules[ANIMAL_RULE_FERRY_WAIT_TICKS]) {
                 f->wait_ticks = 0;
                 if (!figure_is_queued_for_ferry(figure_id)) {
@@ -1049,32 +1079,32 @@ void figure_lumberjack_action(void)
             f->wait_ticks = 10;
             break;
     }
-    figure_image_direction = f->direction - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += 8;
+    figure_image_direction_set(f->direction - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (8));
     }
     switch (f->action_state) {
         case FIGURE_ACTION_CORPSE:
-            f->image_id = figure_corpse_offsets[f->wait_ticks / 2] + image_group(IMAGE_GROUP_FIGURE_LUMBERJACK_DEATH);
+            f->image_id = figure_corpse_offset(f->wait_ticks / 2) + image_group(IMAGE_GROUP_FIGURE_LUMBERJACK_DEATH);
             break;
         case FIGURE_ACTION_LUMBERJACK_CUT_TREE:
-            f->image_id = image_group(IMAGE_GROUP_FIGURE_LUMBERJACK_CUT) + f->animation_frame * 8 + figure_image_direction;
+            f->image_id = image_group(IMAGE_GROUP_FIGURE_LUMBERJACK_CUT) + f->animation_frame * 8 + figure_image_direction_get();
             break;
         case FIGURE_ACTION_LUMBERJACK_FIND_TREE:
-            f->image_id = image_group(IMAGE_GROUP_FIGURE_LUMBERJACK) + figure_image_direction;
+            f->image_id = image_group(IMAGE_GROUP_FIGURE_LUMBERJACK) + figure_image_direction_get();
             break;
         case FIGURE_ACTION_LUMBERJACK_RETURN_HOME:
-            f->image_id = image_group(IMAGE_GROUP_FIGURE_LUMBERJACK_CARRY) + f->animation_frame * 8 + figure_image_direction;
+            f->image_id = image_group(IMAGE_GROUP_FIGURE_LUMBERJACK_CARRY) + f->animation_frame * 8 + figure_image_direction_get();
             break;
         default:
-            f->image_id = image_group(IMAGE_GROUP_FIGURE_LUMBERJACK) + f->animation_frame * 8 + figure_image_direction;
+            f->image_id = image_group(IMAGE_GROUP_FIGURE_LUMBERJACK) + f->animation_frame * 8 + figure_image_direction_get();
             break;
     }
 }
 
 void figure_reed_gatherer_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->terrain_usage = TERRAIN_USAGE_PREFER_ROADS;
     f->is_ghost = 0;
@@ -1094,7 +1124,7 @@ void figure_reed_gatherer_action(void)
             break;
         case FIGURE_ACTION_WAIT_FOR_FERRY:
             f->animation_frame = 0;
-            f->image_id = image_group(IMAGE_GROUP_FIGURE_REED_GATHERER) + figure_image_direction;
+            f->image_id = image_group(IMAGE_GROUP_FIGURE_REED_GATHERER) + figure_image_direction_get();
             if (++f->wait_ticks > animal_rules[ANIMAL_RULE_FERRY_WAIT_TICKS]) {
                 f->wait_ticks = 0;
                 if (!figure_is_queued_for_ferry(figure_id)) {
@@ -1116,7 +1146,7 @@ void figure_reed_gatherer_action(void)
             f->animation_frame = 0;
             break;
         case FIGURE_ACTION_REED_GATHERER_GO_TO_REEDS:
-            figure_movement_move_ticks(figure_id, figure_properties[f->type].speed);
+            figure_movement_move_ticks(figure_id, figure_properties_of(f->type)->speed);
             if (f->direction == DIRECTION_AT_DESTINATION) {
                 if (gatherer_can_cut_here(f)) {
                     f->action_state = FIGURE_ACTION_REED_GATHERER_CUT_REEDS;
@@ -1143,7 +1173,7 @@ void figure_reed_gatherer_action(void)
             }
             break;
         case FIGURE_ACTION_REED_GATHERER_RETURN_HOME:
-            figure_movement_move_ticks(figure_id, figure_properties[f->type].speed);
+            figure_movement_move_ticks(figure_id, figure_properties_of(f->type)->speed);
             if (f->direction == DIRECTION_AT_DESTINATION) {
                 f->state = FIGURE_STATE_DEAD;
                 building_get(f->building_id)->loads_stored += animal_rules[ANIMAL_RULE_REED_GATHERER_REEDS_LOAD];
@@ -1161,26 +1191,26 @@ void figure_reed_gatherer_action(void)
     if (++f->animation_frame >= (f->action_state != FIGURE_ACTION_REED_GATHERER_CUT_REEDS ? 12 : 15)) {
         f->animation_frame = 0;
     }
-    figure_image_direction = f->direction - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += 8;
+    figure_image_direction_set(f->direction - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (8));
     }
     switch (f->action_state) {
         case FIGURE_ACTION_REED_GATHERER_CUT_REEDS:
-            f->image_id = image_group(IMAGE_GROUP_FIGURE_REED_GATHERER_CUT) + f->animation_frame * 8 + figure_image_direction;
+            f->image_id = image_group(IMAGE_GROUP_FIGURE_REED_GATHERER_CUT) + f->animation_frame * 8 + figure_image_direction_get();
             break;
         case FIGURE_ACTION_REED_GATHERER_FIND_REEDS:
         case FIGURE_ACTION_ATTACK:
-            f->image_id = image_group(IMAGE_GROUP_FIGURE_REED_GATHERER) + figure_image_direction;
+            f->image_id = image_group(IMAGE_GROUP_FIGURE_REED_GATHERER) + figure_image_direction_get();
             break;
         case FIGURE_ACTION_REED_GATHERER_RETURN_HOME:
-            f->image_id = image_group(IMAGE_GROUP_FIGURE_REED_GATHERER_CARRY) + f->animation_frame * 8 + figure_image_direction;
+            f->image_id = image_group(IMAGE_GROUP_FIGURE_REED_GATHERER_CARRY) + f->animation_frame * 8 + figure_image_direction_get();
             break;
         case FIGURE_ACTION_CORPSE:
             f->image_id = image_group(IMAGE_GROUP_FIGURE_REED_GATHERER_DEATH) + (f->wait_ticks < 8 ? f->wait_ticks : 7);
             break;
         default:
-            f->image_id = image_group(IMAGE_GROUP_FIGURE_REED_GATHERER) + f->animation_frame * 8 + figure_image_direction;
+            f->image_id = image_group(IMAGE_GROUP_FIGURE_REED_GATHERER) + f->animation_frame * 8 + figure_image_direction_get();
             break;
     }
 }
@@ -1195,7 +1225,7 @@ static void herd_animal_check_hunter(figure *f)
 
 static void herd_animal_walk_near(int32_t center_x, int32_t center_y)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     random_generate_next();
     int32_t dir = animal_find_free_neighbour_direction(center_x, center_y, random_generator_state.random1_15bit % 16, f->x, f->y, 1);
     if (dir < 0 || dir > 15) {
@@ -1209,10 +1239,10 @@ static void herd_animal_walk_near(int32_t center_x, int32_t center_y)
 
 void figure_birds_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->animal.frame++;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     herd_animal_check_hunter(f);
     if (f->animal.frame_count <= f->animal.frame) {
         f->animal.frame = 0;
@@ -1287,9 +1317,9 @@ void figure_birds_action(void)
             f->image_id = 0;
             return;
     }
-    figure_image_direction = f->direction - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += 8;
+    figure_image_direction_set(f->direction - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (8));
     }
     if (f->action_state == FIGURE_ACTION_CORPSE || f->action_state == FIGURE_ACTION_HERD_HUNTED) {
         if (f->wait_ticks < 25) {
@@ -1305,18 +1335,18 @@ void figure_birds_action(void)
 static int32_t animal_image_direction(const figure *f)
 {
     int32_t dir = f->direction - map_info.orientation;
-    figure_image_direction = dir;
+    figure_image_direction_set(dir);
     if (dir < 0) {
         dir += 8;
-        figure_image_direction = dir;
+        figure_image_direction_set(dir);
         if (dir < 0) {
             dir += ((uint32_t) (7 - dir) >> 3) * 8;
-            figure_image_direction = dir;
+            figure_image_direction_set(dir);
         }
     }
     if (dir >= 8) {
         dir -= ((uint32_t) dir >> 3) * 8;
-        figure_image_direction = dir;
+        figure_image_direction_set(dir);
     }
     return dir;
 }
@@ -1347,9 +1377,9 @@ static void herd_animal_rest(figure *f)
 
 void figure_ostrich_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     const formation *herd = formation_get(f->formation_id);
     int32_t frame_advanced = herd_animal_begin(f);
     switch (f->action_state) {
@@ -1514,9 +1544,9 @@ void figure_ostrich_action(void)
 
 void figure_antelope_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     const formation *herd = formation_get(f->formation_id);
     int32_t frame_advanced = herd_animal_begin(f);
     switch (f->action_state) {
@@ -1640,11 +1670,11 @@ void figure_antelope_action(void)
             f->action_state = FIGURE_ACTION_HERD_CHOOSE;
             break;
     }
-    figure_image_direction = f->direction - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += 8;
+    figure_image_direction_set(f->direction - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (8));
     }
-    int32_t dir = figure_image_direction;
+    int32_t dir = figure_image_direction_get();
     int32_t frame = f->animal.frame;
     switch (f->action_state) {
         case FIGURE_ACTION_CORPSE:
@@ -1690,12 +1720,12 @@ static int32_t animal_in_deep_water(const figure *f)
 
 static int32_t predator_walk_near(int32_t center_x, int32_t center_y, int32_t random_dir)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     int32_t dir = animal_find_free_neighbour_direction(center_x, center_y, random_dir, f->x, f->y, 0);
     if (dir < 0 || dir >= HERD_OFFSET_COUNT) {
         return 0;
     }
-    figure_route_remove(figure_current_id);
+    figure_route_remove(figure_current_id_get());
     f->destination_x = (int16_t) (herd_spawn_offsets()[dir].x + center_x);
     f->destination_y = (int16_t) (herd_spawn_offsets()[dir].y + center_y);
     f->action_state = FIGURE_ACTION_PREDATOR_WALK;
@@ -1711,9 +1741,9 @@ static void predator_end_chase(figure *f)
 
 void figure_crocodile_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     f->animal.frame++;
     int32_t in_water = animal_in_deep_water(f);
     if (in_water) {
@@ -1843,11 +1873,11 @@ void figure_crocodile_action(void)
             f->action_state = FIGURE_ACTION_PREDATOR_CHOOSE;
             break;
     }
-    figure_image_direction = f->direction - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += 8;
+    figure_image_direction_set(f->direction - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (8));
     }
-    int32_t dir = figure_image_direction;
+    int32_t dir = figure_image_direction_get();
     int32_t frame = f->animal.frame;
     switch (f->action_state) {
         case FIGURE_ACTION_CORPSE:
@@ -1884,9 +1914,9 @@ void figure_crocodile_action(void)
 
 void figure_hippo_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     int32_t frame_advanced = 0;
     if (++f->animal.frame >= f->animal.frame_count) {
         f->animal.frame = 0;
@@ -2057,7 +2087,7 @@ void figure_hippo_action(void)
             f->action_state = FIGURE_ACTION_PREDATOR_CHOOSE;
             break;
     }
-    if (cheat_side_show_enabled) {
+    if (cheat_side_show_enabled_get()) {
         if (f->action_state != FIGURE_ACTION_CORPSE && f->action_state != FIGURE_ACTION_PREDATOR_DYING) {
             f->animal.frame_count = 14;
             f->image_id = f->animal.frame + image_group(IMAGE_GROUP_FIGURE_HIPPO_SIDE_SHOW) + 5;
@@ -2067,11 +2097,11 @@ void figure_hippo_action(void)
         }
         return;
     }
-    figure_image_direction = f->direction - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += 8;
+    figure_image_direction_set(f->direction - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (8));
     }
-    int32_t dir = figure_image_direction;
+    int32_t dir = figure_image_direction_get();
     int32_t frame = f->animal.frame;
     switch (f->action_state) {
         case FIGURE_ACTION_CORPSE:
@@ -2111,14 +2141,14 @@ void figure_hippo_action(void)
 static int32_t asp_walk_near(const formation *herd)
 {
     random_generate_next();
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     int32_t center_x = herd->destination_x;
     int32_t center_y = herd->destination_y;
     int32_t dir = animal_find_free_neighbour_direction(center_x, center_y, random_generator_state.random1_15bit % 16, f->x, f->y, 0);
     if (dir < 0 || dir >= HERD_OFFSET_COUNT) {
         return 0;
     }
-    figure_route_remove(figure_current_id);
+    figure_route_remove(figure_current_id_get());
     f->destination_x = (int16_t) (herd_roaming_offsets()[dir].x + center_x);
     f->destination_y = (int16_t) (herd_roaming_offsets()[dir].y + center_y);
     f->action_state = FIGURE_ACTION_PREDATOR_WALK;
@@ -2127,9 +2157,9 @@ static int32_t asp_walk_near(const formation *herd)
 
 void figure_asp_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     int32_t frame_advanced = 0;
     if (++f->animal.frame >= f->animal.frame_count) {
         f->animal.frame = 0;
@@ -2273,11 +2303,11 @@ void figure_asp_action(void)
     if (f->animal.frame >= f->animal.frame_count || f->animal.frame < 0) {
         f->animal.frame = 0;
     }
-    figure_image_direction = f->direction - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += 8;
+    figure_image_direction_set(f->direction - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (8));
     }
-    int32_t dir = figure_image_direction;
+    int32_t dir = figure_image_direction_get();
     int32_t frame = f->animal.frame;
     switch (f->action_state) {
         case FIGURE_ACTION_CORPSE:
@@ -2304,3 +2334,76 @@ void figure_asp_action(void)
             break;
     }
 }
+
+// The gameplay config tables of the animals (core/config.h): animal_rules.json and animal_choices.json.
+
+static const config_name animal_rule_names[] = {
+    { "dying_ticks", ANIMAL_RULE_DYING_TICKS },
+    { "no_tile_wait_ticks", ANIMAL_RULE_NO_TILE_WAIT_TICKS },
+    { "ferry_wait_ticks", ANIMAL_RULE_FERRY_WAIT_TICKS },
+    { "herd_alert_ticks", ANIMAL_RULE_HERD_ALERT_TICKS },
+    { "herd_rest_base_ticks", ANIMAL_RULE_HERD_REST_BASE_TICKS },
+    { "herd_rest_random_ticks", ANIMAL_RULE_HERD_REST_RANDOM_TICKS },
+    { "predator_rest_base_ticks", ANIMAL_RULE_PREDATOR_REST_BASE_TICKS },
+    { "predator_rest_random_ticks", ANIMAL_RULE_PREDATOR_REST_RANDOM_TICKS },
+    { "predator_chase_ticks_per_ring", ANIMAL_RULE_PREDATOR_CHASE_TICKS_PER_RING },
+    { "hippo_animate_ticks", ANIMAL_RULE_HIPPO_ANIMATE_TICKS },
+    { "hippo_after_hunt_ticks", ANIMAL_RULE_HIPPO_AFTER_HUNT_TICKS },
+    { "asp_rest_base_ticks", ANIMAL_RULE_ASP_REST_BASE_TICKS },
+    { "asp_rest_random_ticks", ANIMAL_RULE_ASP_REST_RANDOM_TICKS },
+    { "gatherer_cut_ticks", ANIMAL_RULE_GATHERER_CUT_TICKS },
+    { "hunter_shoot_timeout_ticks", ANIMAL_RULE_HUNTER_SHOOT_TIMEOUT_TICKS },
+    { "hunter_retry_ticks", ANIMAL_RULE_HUNTER_RETRY_TICKS },
+    { "hunter_take_prey_ticks", ANIMAL_RULE_HUNTER_TAKE_PREY_TICKS },
+    { "hunter_shoot_distance", ANIMAL_RULE_HUNTER_SHOOT_DISTANCE },
+    { "hunter_search_path_length", ANIMAL_RULE_HUNTER_SEARCH_PATH_LENGTH },
+    { "hunter_near_search_path_length", ANIMAL_RULE_HUNTER_NEAR_SEARCH_PATH_LENGTH },
+    { "hunter_homeward_search_path_length", ANIMAL_RULE_HUNTER_HOMEWARD_SEARCH_PATH_LENGTH },
+    { "hunter_game_load", ANIMAL_RULE_HUNTER_GAME_LOAD },
+    { "lumberjack_wood_load", ANIMAL_RULE_LUMBERJACK_WOOD_LOAD },
+    { "reed_gatherer_reeds_load", ANIMAL_RULE_REED_GATHERER_REEDS_LOAD },
+    { 0, 0 },
+};
+
+static const config_field animal_rule_fields[] = {
+    { "value", animal_rules, 1, 1, 0, 10000, 0 },
+};
+
+static const config_storage animal_rule_storage[] = {
+    { animal_rules, sizeof(animal_rules) },
+};
+
+const config_table animal_rule_table = {
+    "animal_rules.json",
+    "rule",
+    animal_rule_names,
+    ANIMAL_RULE_COUNT,
+    CONFIG_TABLE_COLUMNS(animal_rule_fields, animal_rule_storage),
+};
+
+static const config_name animal_choice_names[] = {
+    { "hippo_idle", ANIMAL_CHOICE_HIPPO_IDLE },
+    { "hippo_other", ANIMAL_CHOICE_HIPPO_OTHER },
+    { "hippo_in_water", ANIMAL_CHOICE_HIPPO_IN_WATER },
+    { "hippo_animating", ANIMAL_CHOICE_HIPPO_ANIMATING },
+    { "crocodile_idle", ANIMAL_CHOICE_CROCODILE_IDLE },
+    { "crocodile_in_water", ANIMAL_CHOICE_CROCODILE_IN_WATER },
+    { "crocodile_other", ANIMAL_CHOICE_CROCODILE_OTHER },
+    { 0, 0 },
+};
+
+static const config_field animal_choice_fields[] = {
+    { "weights", &animal_choices[0].weights[0], ANIMAL_CHOICE_ACTIONS, ANIMAL_CHOICE_ACTIONS, 0, 100, 0 },
+};
+
+static const config_storage animal_choice_storage[] = {
+    { animal_choices, sizeof(animal_choices) },
+};
+
+const config_table animal_choice_table = {
+    "animal_choices.json",
+    "choice",
+    animal_choice_names,
+    ANIMAL_CHOICE_COUNT,
+    CONFIG_TABLE_COLUMNS(animal_choice_fields, animal_choice_storage),
+};

@@ -9,6 +9,7 @@
 #include "building/building_data.h"
 #include "building/destroy_enemy.h"
 #include "core/calc.h"
+#include "core/config.h"
 #include "core/random.h"
 #include "editor/editor_data.h"
 #include "figure/enemy.h"
@@ -44,7 +45,7 @@ static int32_t facing_direction(const figure *f)
 
 void enemy_ship_reroute_tick(void)
 {
-    int32_t id = figure_current_id;
+    int32_t id = figure_current_id_get();
     figure *f = figure_get(id);
     if (++f->reroute_ticks > ENEMY_SHIP_REROUTE_LAST_TICK) {
         f->reroute_ticks = 0;
@@ -171,7 +172,7 @@ void ship_pick_escape_point(int32_t *x, int32_t *y, int32_t dx1, int32_t dy1, in
     map_water_find_free_tile(x, y);
 }
 
-ship_escape_move ship_escape_moves[DIRECTION_COUNT] = {
+static ship_escape_move ship_escape_moves[DIRECTION_COUNT] = {
     [DIRECTION_TOP] = { .dx1 = 0, .dy1 = -10, .dx2 = 10, .dy2 = -10, .dx3 = -10, .dy3 = -10 },
     [DIRECTION_TOP_RIGHT] = { .dx1 = 0, .dy1 = -10, .dx2 = 10, .dy2 = -10, .dx3 = 10, .dy3 = 0 },
     [DIRECTION_RIGHT] = { .dx1 = 10, .dy1 = -10, .dx2 = 10, .dy2 = 0, .dx3 = 10, .dy3 = 10 },
@@ -251,7 +252,7 @@ void enemy_transport_wait(int32_t figure_id, int32_t *moving)
 void enemy_transport_move(int32_t figure_id, int32_t *moving)
 {
     figure *f = figure_get(figure_id);
-    figure_movement_move_ticks(figure_id, figure_properties[f->type].speed);
+    figure_movement_move_ticks(figure_id, figure_properties_of(f->type)->speed);
     if (f->direction == DIRECTION_REROUTE) {
         figure_route_remove(figure_id);
     } else if (f->direction == DIRECTION_LOST) {
@@ -295,20 +296,20 @@ void enemy_transport_unload(int32_t figure_id, int32_t x, int32_t y)
     int32_t layout = FORMATION_ENEMY_DOUBLE_LINE;
     if (nation == ENEMY_EGYPTIAN) {
         types[0] = FIGURE_ENEMY_EGYPTIAN_INFANTRY, types[1] = FIGURE_ENEMY_EGYPTIAN_ARCHER, types[2] = FIGURE_ENEMY_EGYPTIAN_CHARIOT;
-        percentage[0] = figure_properties[types[0]].invasion_percentage;
-        percentage[1] = figure_properties[types[1]].invasion_percentage;
-        percentage[2] = figure_properties[types[2]].invasion_percentage;
+        percentage[0] = figure_properties_of(types[0])->invasion_percentage;
+        percentage[1] = figure_properties_of(types[1])->invasion_percentage;
+        percentage[2] = figure_properties_of(types[2])->invasion_percentage;
     } else if (nation == ENEMY_BEDOUIN) {
         types[0] = types[1] = types[2] = FIGURE_BEDOUIN;
-        percentage[0] = figure_properties[types[0]].invasion_percentage;
+        percentage[0] = figure_properties_of(types[0])->invasion_percentage;
         percentage[1] = 0;
         percentage[2] = 0;
         layout = FORMATION_ENEMY_MOB;
     } else {
         types[0] = FIGURE_ENEMY_INFANTRY, types[1] = FIGURE_ENEMY_ARCHER, types[2] = FIGURE_ENEMY_CHARIOT;
-        percentage[0] = figure_properties[types[0]].invasion_percentage;
-        percentage[1] = figure_properties[types[1]].invasion_percentage;
-        percentage[2] = figure_properties[types[2]].invasion_percentage;
+        percentage[0] = figure_properties_of(types[0])->invasion_percentage;
+        percentage[1] = figure_properties_of(types[1])->invasion_percentage;
+        percentage[2] = figure_properties_of(types[2])->invasion_percentage;
     }
     calc_adjust_with_percentage(total, percentage[0]);
     int32_t count1 = calc_adjust_with_percentage(total, percentage[1]);
@@ -353,7 +354,7 @@ void enemy_transport_unload(int32_t figure_id, int32_t x, int32_t y)
 void enemy_transport_go_to_landing(int32_t figure_id, int32_t *moving)
 {
     figure *f = figure_get(figure_id);
-    figure_movement_move_ticks(figure_id, figure_properties[f->type].speed);
+    figure_movement_move_ticks(figure_id, figure_properties_of(f->type)->speed);
     if (f->direction == DIRECTION_AT_DESTINATION) {
         *moving = 0;
         int32_t x = f->ship_landing_x;
@@ -387,7 +388,7 @@ void enemy_transport_go_to_landing(int32_t figure_id, int32_t *moving)
 void enemy_transport_go_away(int32_t figure_id)
 {
     figure *f = figure_get(figure_id);
-    figure_movement_move_ticks(figure_id, figure_properties[f->type].speed);
+    figure_movement_move_ticks(figure_id, figure_properties_of(f->type)->speed);
     if (f->direction == DIRECTION_REROUTE) {
         figure_route_remove(figure_id);
         return;
@@ -459,7 +460,7 @@ void enemy_transport_evade(int32_t figure_id, int32_t *moving)
 
 static void ship_set_image(int32_t sinking_group, int32_t moving_group, int32_t still_group, int32_t moving, int32_t keep_direction)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     int32_t direction = facing_direction(f) - map_info.orientation;
     if (direction < 0) {
         direction += DIRECTION_COUNT;
@@ -480,14 +481,14 @@ static void ship_set_image(int32_t sinking_group, int32_t moving_group, int32_t 
         f->image_id = image_group(still_group) + direction;
     }
     if (keep_direction) {
-        figure_image_direction = direction;
+        figure_image_direction_set(direction);
     }
 }
 
 static void ship_action_start(int32_t damaged_state)
 {
     city_player_current()->enemies++;
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     f->is_boat = 1;
     if (++f->animation_frame >= ENEMY_SHIP_ANIMATION_FRAMES) {
         f->animation_frame = 0;
@@ -510,7 +511,7 @@ void figure_enemy_transport_action(void)
     int32_t moving = 1;
     ship_action_start(FIGURE_ACTION_ENEMY_TRANSPORT_EVADING);
     enemy_ship_reroute_tick();
-    int32_t id = figure_current_id;
+    int32_t id = figure_current_id_get();
     figure *f = figure_get(id);
     switch (f->action_state) {
         case FIGURE_ACTION_CORPSE:
@@ -565,7 +566,7 @@ int32_t enemy_warship_find_target_at(int32_t x, int32_t y, int32_t range)
 {
     int32_t best_id = 0;
     int32_t best_score = 0;
-    figure_search_best_distance = range;
+    figure_search_best_distance_set(range);
     for (int32_t id = 1; id < MAX_FIGURES; id++) {
         const figure *f = figure_get(id);
         if (f->state != FIGURE_STATE_ALIVE || figure_military_is_away_on_mission(id) || f->action_state == FIGURE_ACTION_CORPSE) {
@@ -578,7 +579,7 @@ int32_t enemy_warship_find_target_at(int32_t x, int32_t y, int32_t range)
             case FIGURE_INFANTRY:
             case FIGURE_CHARIOTEER:
                 distance = calc_maximum_distance(x, y, f->x, f->y);
-                if (distance > figure_properties[figure_get(figure_current_id)->type].missile_range) {
+                if (distance > figure_properties_of(figure_current()->type)->missile_range) {
                     continue;
                 }
                 score = WARSHIP_SCORE_LAND_ENEMY;
@@ -599,9 +600,9 @@ int32_t enemy_warship_find_target_at(int32_t x, int32_t y, int32_t range)
             default:
                 continue;
         }
-        if (score - distance > best_score - figure_search_best_distance && figure_movement_can_launch_cross_country_missile(x, y, f->x, f->y)) {
+        if (score - distance > best_score - figure_search_best_distance_get() && figure_movement_can_launch_cross_country_missile(x, y, f->x, f->y)) {
             best_id = id;
-            figure_search_best_distance = distance;
+            figure_search_best_distance_set(distance);
             best_score = score;
         }
     }
@@ -623,9 +624,9 @@ int32_t enemy_warship_find_target(int32_t figure_id, int32_t range)
 void enemy_warship_shoot(int32_t figure_id)
 {
     figure *f = figure_get(figure_id);
-    if (++f->wait_ticks_missile > figure_properties[f->type].missile_delay) {
+    if (++f->wait_ticks_missile > figure_properties_of(f->type)->missile_delay) {
         f->wait_ticks_missile = 0;
-        if (enemy_warship_find_target(figure_id, figure_properties[f->type].missile_range) == 0) {
+        if (enemy_warship_find_target(figure_id, figure_properties_of(f->type)->missile_range) == 0) {
             f->attack_image_offset = 0;
         } else {
             f->attack_image_offset = 1;
@@ -691,8 +692,8 @@ void enemy_warship_ram(int32_t figure_id, int32_t *moving)
             if (target->type == FIGURE_WARSHIP && target->action_state == FIGURE_ACTION_WARSHIP_DOCKED) {
                 reduce = ENEMY_WARSHIP_DOCKED_TARGET_REDUCTION;
             }
-            int32_t divisor = figure_ship_direction_table[(facing_direction(target) * DIRECTION_COUNT) + f->direction];
-            int32_t damage = f->ship.steps < figure_properties[f->type].ship_steps ? f->ram_damage_fast : f->ram_damage_slow;
+            int32_t divisor = figure_ship_direction_table_get()[(facing_direction(target) * DIRECTION_COUNT) + f->direction];
+            int32_t damage = f->ship.steps < figure_properties_of(f->type)->ship_steps ? f->ram_damage_fast : f->ram_damage_slow;
             damage = (damage - reduce) / divisor;
             ship_play_ram_sound(divisor);
             target->ship_hit_points -= damage;
@@ -825,9 +826,9 @@ void enemy_warship_attack(int32_t figure_id, int32_t *moving)
     const figure *target = figure_get(target_id);
     int32_t distance = calc_maximum_distance(f->x, f->y, target->x, target->y);
     int32_t in_range = 0;
-    if (distance < figure_properties[f->type].missile_range) {
+    if (distance < figure_properties_of(f->type)->missile_range) {
         in_range = 1;
-        if (++f->wait_ticks_missile > figure_properties[f->type].missile_delay) {
+        if (++f->wait_ticks_missile > figure_properties_of(f->type)->missile_delay) {
             f->wait_ticks_missile = 0;
             f->attack_image_offset = target_id != 0;
         } else {
@@ -917,9 +918,9 @@ void enemy_warship_leave(int32_t figure_id, int32_t *moving)
 {
     ship_move(figure_id, SHIP_MOVE_STRAIGHT);
     *moving = 1;
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     if (f->direction == DIRECTION_REROUTE) {
-        figure_route_remove(figure_current_id);
+        figure_route_remove(figure_current_id_get());
         return;
     }
     if (f->direction == DIRECTION_LOST || f->direction == DIRECTION_AT_DESTINATION) {
@@ -931,7 +932,7 @@ void figure_enemy_warship_action(void)
 {
     int32_t moving = 0;
     ship_action_start(FIGURE_ACTION_ENEMY_WARSHIP_EVADING);
-    int32_t id = figure_current_id;
+    int32_t id = figure_current_id_get();
     figure *f = figure_get(id);
     if ((f->ship_leave_month + ENEMY_WARSHIP_STAY_MONTHS) % MONTHS_PER_YEAR == game_time_month) {
         f->action_state = FIGURE_ACTION_ENEMY_WARSHIP_LEAVING;
@@ -1005,7 +1006,7 @@ static int32_t egyptian_ship_start(figure *f)
 void figure_egyptian_warship_action(void)
 {
     int32_t moving = 0;
-    int32_t id = figure_current_id;
+    int32_t id = figure_current_id_get();
     figure *f = figure_get(id);
     int32_t health = egyptian_ship_start(f);
     if (health <= ENEMY_SHIP_DAMAGED_PERCENT && health > 0) {
@@ -1066,7 +1067,7 @@ void figure_egyptian_warship_action(void)
 void figure_egyptian_transport_action(void)
 {
     int32_t moving = 1;
-    int32_t id = figure_current_id;
+    int32_t id = figure_current_id_get();
     figure *f = figure_get(id);
     int32_t health = egyptian_ship_start(f);
     if (health <= ENEMY_SHIP_DAMAGED_PERCENT && health > 0) {
@@ -1100,20 +1101,20 @@ void figure_egyptian_transport_action(void)
             f->action_state = FIGURE_ACTION_ENEMY_TRANSPORT_LEAVING;
             break;
     }
-    figure_image_direction = facing_direction(f) - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += DIRECTION_COUNT;
+    figure_image_direction_set(facing_direction(f) - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (DIRECTION_COUNT));
     }
     if (f->action_state == FIGURE_ACTION_CORPSE) {
-        egyptian_ship_sinking_image(f, image_group(IMAGE_GROUP_FIGURE_ENEMY_EGYPTIAN_TRANSPORT_SINKING), figure_image_direction);
+        egyptian_ship_sinking_image(f, image_group(IMAGE_GROUP_FIGURE_ENEMY_EGYPTIAN_TRANSPORT_SINKING), figure_image_direction_get());
         return;
     }
     if (moving) {
         int32_t frame = f->animation_frame / ENEMY_SHIP_FRAME_TICKS;
-        f->image_id = image_group(IMAGE_GROUP_FIGURE_ENEMY_EGYPTIAN_TRANSPORT_MOVING) + (frame * DIRECTION_COUNT) + figure_image_direction;
+        f->image_id = image_group(IMAGE_GROUP_FIGURE_ENEMY_EGYPTIAN_TRANSPORT_MOVING) + (frame * DIRECTION_COUNT) + figure_image_direction_get();
         return;
     }
-    f->image_id = image_group(IMAGE_GROUP_FIGURE_ENEMY_EGYPTIAN_TRANSPORT_STILL) + figure_image_direction;
+    f->image_id = image_group(IMAGE_GROUP_FIGURE_ENEMY_EGYPTIAN_TRANSPORT_STILL) + figure_image_direction_get();
 }
 
 int32_t formation_create(int32_t figure_type, int32_t layout, int32_t orientation, int32_t x, int32_t y)
@@ -1157,4 +1158,30 @@ void figure_count_traders(void)
             player->enemy_warships++;
         }
     }
+}
+
+static const config_field ship_escape_move_fields[] = {
+    { "dx1", &ship_escape_moves[0].dx1, (int32_t) (sizeof(ship_escape_move) / sizeof(int32_t)), 1, INT8_MIN, INT8_MAX, 0 },
+    { "dy1", &ship_escape_moves[0].dy1, (int32_t) (sizeof(ship_escape_move) / sizeof(int32_t)), 1, INT8_MIN, INT8_MAX, 0 },
+    { "dx2", &ship_escape_moves[0].dx2, (int32_t) (sizeof(ship_escape_move) / sizeof(int32_t)), 1, INT8_MIN, INT8_MAX, 0 },
+    { "dy2", &ship_escape_moves[0].dy2, (int32_t) (sizeof(ship_escape_move) / sizeof(int32_t)), 1, INT8_MIN, INT8_MAX, 0 },
+    { "dx3", &ship_escape_moves[0].dx3, (int32_t) (sizeof(ship_escape_move) / sizeof(int32_t)), 1, INT8_MIN, INT8_MAX, 0 },
+    { "dy3", &ship_escape_moves[0].dy3, (int32_t) (sizeof(ship_escape_move) / sizeof(int32_t)), 1, INT8_MIN, INT8_MAX, 0 },
+};
+
+static const config_storage ship_escape_move_storage[] = {
+    { ship_escape_moves, sizeof(ship_escape_moves) },
+};
+
+const config_table ship_escape_move_table = {
+    "ship_escape_moves.json",
+    "direction",
+    config_direction_names,
+    DIRECTION_COUNT,
+    CONFIG_TABLE_COLUMNS(ship_escape_move_fields, ship_escape_move_storage),
+};
+
+const ship_escape_move *ship_escape_move_get(int32_t direction)
+{
+    return &ship_escape_moves[direction];
 }

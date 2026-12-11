@@ -5,11 +5,15 @@
 #ifndef MAP_GRID_H
 #define MAP_GRID_H
 
-#include "building/building_data.h"
 #include "map/grid_size.h"
+#include "map/map_grid_types.h"
 #include "map/terrain.h"
 
 #include <stdint.h>
+
+extern map_grid_set map_grids;
+
+extern pharaohmap_info map_info;
 
 enum direction {
     DIRECTION_TOP = 0,
@@ -60,5 +64,8 @@ void map_grids_clear_all(void);
 void map_terrain_init_outside_map(void);
 int32_t map_grid_offset_is_outside(int32_t offset);
 void map_property_init_alternate_terrain(void);
+
+extern int32_t map_result_x;
+extern int32_t map_result_y;
 
 #endif

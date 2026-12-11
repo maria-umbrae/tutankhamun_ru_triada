@@ -30,8 +30,6 @@ enum movement_rule {
     MOVEMENT_RULE_COUNT,
 };
 
-extern int32_t movement_rules[MOVEMENT_RULE_COUNT];
-
 enum movement_roam {
     MOVEMENT_ROAM_TURN_CLOCKWISE = 2,
     MOVEMENT_ROAM_TURN_COUNTER_CLOCKWISE = -2,
@@ -74,5 +72,8 @@ int32_t figure_movement_move_ticks_cross_country(int32_t figure_id, int32_t num_
 void figure_movement_set_cross_country_direction(int32_t figure_id, int32_t x_src, int32_t y_src, int32_t x_dst, int32_t y_dst, int32_t is_missile);
 int32_t figure_bridge_height(int32_t sprite);
 int32_t figure_movement_can_launch_cross_country_missile(int32_t x_src, int32_t y_src, int32_t x_dst, int32_t y_dst);
+
+int32_t figure_roaming_enabled_get(void);
+void figure_roaming_enabled_set(int32_t value);
 
 #endif

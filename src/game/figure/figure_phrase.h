@@ -3,6 +3,7 @@
 #ifndef FIGURE_FIGURE_PHRASE_H
 #define FIGURE_FIGURE_PHRASE_H
 
+#include "figure/figure_phrase_types.h"
 #include "figure/figure_type.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -59,8 +60,6 @@ enum figure_speech_code {
     FIGURE_SPEECH_PRIEST_OSIRIS = 230,
 };
 
-extern int32_t figure_speech_sounds[FIGURE_TYPE_COUNT];
-
 int32_t figure_phrase_city_weights(uint8_t *weights, uint8_t *none);
 int32_t figure_phrase_pick_city_problem(void);
 int32_t figure_trade_ship_dock_activity(int32_t figure_id);
@@ -68,5 +67,9 @@ int32_t figure_phrase_sound_id(int32_t figure_id);
 void figure_phrase_play(void);
 void figure_phrase_determine(int32_t figure_id);
 void window_figure_info_button_city_problem(void);
+
+int32_t figure_phrase_id_get(void);
+void figure_phrase_id_set(int32_t value);
+phrase_weight_record *phrase_weight_block_get(void);
 
 #endif

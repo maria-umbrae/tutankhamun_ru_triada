@@ -17,6 +17,7 @@
 #include "building/ferry_landing.h"
 #include "city/city_player.h"
 #include "city/resource_type.h"
+#include "core/config.h"
 #include "core/crt_compat.h"
 #include "core/queue.h"
 #include "empire/empire.h"
@@ -82,9 +83,9 @@ int32_t figure_create(int32_t player, int32_t type, int32_t x, int32_t y, int32_
         f->use_cross_country = 0;
         f->is_friendly = 1;
         f->request_event_id = -1;
-        f->created_sequence = (int16_t) figure_created_sequence;
+        f->created_sequence = (int16_t) figure_created_sequence_get();
         f->direction = (int8_t) direction;
-        figure_created_sequence++;
+        figure_created_sequence_set(figure_created_sequence_get() + 1);
         f->destination_x = f->previous_tile_x = f->x = f->source_x = (int16_t) x;
         f->destination_y = f->previous_tile_y = f->y = f->source_y = (int16_t) y;
         f->grid_offset = map_info.grid_start + (y * GRID_SIZE) + x;
@@ -100,8 +101,8 @@ int32_t figure_create(int32_t player, int32_t type, int32_t x, int32_t y, int32_
         if (type == FIGURE_TRADE_CARAVAN || type == FIGURE_TRADE_SHIP) {
             trader_create(id);
         }
-        if (id > figure_highest_id) {
-            figure_highest_id = id;
+        if (id > figure_highest_id_get()) {
+            figure_highest_id_set(id);
         }
         return id;
     }
@@ -196,7 +197,7 @@ static int32_t counts_carts(int32_t type)
 
 static void delete_cart(const figure *f)
 {
-    const figure *current = figure_get(figure_current_id);
+    const figure *current = figure_current();
     building *own = building_get(f->destination_building_id);
     building *b = building_get(current->destination_building_id);
     if (counts_carts(own->type) && current->resource_amount) {
@@ -350,7 +351,7 @@ static int32_t *name_counter(int32_t group)
     return &figure_name_counter_table.by_slot[slot];
 }
 
-figure_name_group figure_name_groups[FIGURE_TYPE_COUNT] = {
+static figure_name_group figure_name_groups[FIGURE_TYPE_COUNT] = {
     [FIGURE_IMMIGRANT] = { 0xFE, 0x80 },
     [FIGURE_EMIGRANT] = { 0xFE, 0x80 },
     [FIGURE_HOMELESS] = { 0xFF, 0x20 },
@@ -407,7 +408,7 @@ figure_name_group figure_name_groups[FIGURE_TYPE_COUNT] = {
     [FIGURE_TOMB_ARTISAN] = { 0xFE, 0x80 },
 };
 
-figure_name_group enemy_name_groups[ENEMY_EGYPTIAN] = {
+static figure_name_group enemy_name_groups[ENEMY_EGYPTIAN] = {
     [ENEMY_HYKSOS] = { 0x11D, 0x10 },
     [ENEMY_SEA_PEOPLE] = { 0x11F, 0x10 },
     [ENEMY_HITTITE] = { 0x11E, 0x10 },
@@ -561,7 +562,7 @@ int32_t map_figure_count_at(int32_t grid_offset)
     int32_t id = map_grids.figure_ids[grid_offset];
     while (id != 0) {
         count++;
-        id = city_figures.records[id].next_figure_id_on_same_tile;
+        id = figure_get(id)->next_figure_id_on_same_tile;
     }
     return count;
 }
@@ -639,4 +640,64 @@ bool figure_is_boat(int32_t type)
             return 1;
     }
     return 0;
+}
+
+static const config_field figure_name_group_fields[] = {
+    { "group", &figure_name_groups[0].group, 2, 1, 0, FIGURE_NAME_GROUP_ENEMY_EXTRA_LAST, 0 },
+    { "count", &figure_name_groups[0].count, 2, 1, 0, 10000, 0 },
+};
+
+static const config_storage figure_name_group_storage[] = {
+    { figure_name_groups, sizeof(figure_name_group) * FIGURE_TYPE_COUNT },
+};
+
+const config_table figure_name_group_table = {
+    "figure_name_groups.json",
+    "type",
+    config_figure_type_names,
+    FIGURE_TYPE_COUNT,
+    CONFIG_TABLE_COLUMNS(figure_name_group_fields, figure_name_group_storage),
+};
+
+static const config_name enemy_name_group_names[] = {
+    { "hyksos", ENEMY_HYKSOS },
+    { "sea_people", ENEMY_SEA_PEOPLE },
+    { "hittite", ENEMY_HITTITE },
+    { "mitani", ENEMY_MITANI },
+    { "kushite", ENEMY_KUSHITE },
+    { "libyan", ENEMY_LIBYAN },
+    { "nubian", ENEMY_NUBIAN },
+    { "canaanite", ENEMY_CANAANITE },
+    { "assyrian", ENEMY_ASSYRIAN },
+    { "roman", ENEMY_ROMAN },
+    { "phoenician", ENEMY_PHOENICIAN },
+    { "persian", ENEMY_PERSIAN },
+    { 0, 0 },
+};
+
+static const config_field enemy_name_group_fields[] = {
+    { "group", &enemy_name_groups[0].group, 2, 1, 0, FIGURE_NAME_GROUP_ENEMY_EXTRA_LAST, 0 },
+    { "count", &enemy_name_groups[0].count, 2, 1, 0, 10000, 0 },
+};
+
+static const config_storage enemy_name_group_storage[] = {
+    { enemy_name_groups, sizeof(figure_name_group) * ENEMY_EGYPTIAN },
+};
+
+const config_table enemy_name_group_table = {
+    "enemy_name_groups.json",
+    "enemy",
+    enemy_name_group_names,
+    ENEMY_EGYPTIAN,
+    CONFIG_TABLE_COLUMNS(enemy_name_group_fields, enemy_name_group_storage),
+};
+
+figure_name_group *figure_name_group_entry(int32_t type)
+{
+    return &figure_name_groups[type];
+}
+
+figure_name_group *enemy_name_group_entry(int32_t enemy)
+{
+    return &enemy_name_groups[enemy];
 }

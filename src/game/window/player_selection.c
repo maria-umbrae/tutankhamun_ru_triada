@@ -4,7 +4,7 @@
 
 #include "window/player_selection.h"
 #include "core/calc.h"
-#include "core/static_init.h"
+#include "game/static_init.h"
 #include "game/game_data.h"
 #include "game/game_internal.h"
 #include "game/player_record.h"
@@ -18,7 +18,7 @@
 #include "input/input_data.h"
 #include "io/file.h"
 #include "io/io_data.h"
-#include "platform/platform_data.h"
+#include "host/host_data.h"
 #include "platform/platform_file.h"
 #include "scenario/campaign_load.h"
 #include "window/file_list.h"

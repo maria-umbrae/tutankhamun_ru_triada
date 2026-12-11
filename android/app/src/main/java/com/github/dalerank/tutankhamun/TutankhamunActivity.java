@@ -18,11 +18,14 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class TutankhamunActivity extends SDLActivity {
     private static final String TAG = "tutankhamun";
     private static final String CONFIG_ASSETS = "config";
     private static final int GET_FOLDER_RESULT = 500;
+    private static final int HTTP_TIMEOUT_MS = 15000;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -38,7 +41,7 @@ public class TutankhamunActivity extends SDLActivity {
 
     @Override
     protected String[] getLibraries() {
-        return new String[]{"SDL2", "SDL2_mixer", "main"};
+        return new String[]{"main"};
     }
 
     @Override
@@ -47,29 +50,37 @@ public class TutankhamunActivity extends SDLActivity {
     }
 
     private void copyConfigs() {
-        AssetManager assets = getAssets();
-        File target = new File(getFilesDir(), CONFIG_ASSETS);
+        try {
+            copyAssetFolder(getAssets(), CONFIG_ASSETS, new File(getFilesDir(), CONFIG_ASSETS), new byte[65536]);
+        } catch (IOException e) {
+            Log.e(TAG, "cannot copy the configs: " + e);
+        }
+    }
+
+    // the folder's files and, folder by folder, the ones below it (the language packs in config/lang)
+    private void copyAssetFolder(AssetManager assets, String path, File target, byte[] buffer) throws IOException {
         if (!target.isDirectory() && !target.mkdirs()) {
             Log.e(TAG, "cannot make " + target);
             return;
         }
-        byte[] buffer = new byte[65536];
-        try {
-            String[] names = assets.list(CONFIG_ASSETS);
-            if (names == null) {
-                return;
+        String[] names = assets.list(path);
+        if (names == null) {
+            return;
+        }
+        for (String name : names) {
+            String child = path + "/" + name;
+            String[] below = assets.list(child);
+            if (below != null && below.length > 0) {
+                copyAssetFolder(assets, child, new File(target, name), buffer);
+                continue;
             }
-            for (String name : names) {
-                try (InputStream in = assets.open(CONFIG_ASSETS + "/" + name);
-                     OutputStream out = new FileOutputStream(new File(target, name))) {
-                    int read;
-                    while ((read = in.read(buffer)) > 0) {
-                        out.write(buffer, 0, read);
-                    }
+            try (InputStream in = assets.open(child);
+                 OutputStream out = new FileOutputStream(new File(target, name))) {
+                int read;
+                while ((read = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, read);
                 }
             }
-        } catch (IOException e) {
-            Log.e(TAG, "cannot copy the configs: " + e);
         }
     }
 
@@ -89,6 +100,42 @@ public class TutankhamunActivity extends SDLActivity {
             gotDirectory();
         } else {
             super.onActivityResult(requestCode, resultCode, data);
+        }
+    }
+
+    // a bug report's POST, from the game's report thread; the answer's status, 0 when there was none
+    @SuppressWarnings("unused")
+    public static int httpPostJson(String url, byte[] body) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection.setConnectTimeout(HTTP_TIMEOUT_MS);
+            connection.setReadTimeout(HTTP_TIMEOUT_MS * 4);
+            connection.setRequestMethod("POST");
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json");
+            connection.setRequestProperty("User-Agent", "tutankhamun");
+            connection.setFixedLengthStreamingMode(body.length);
+            try (OutputStream out = connection.getOutputStream()) {
+                out.write(body);
+            }
+            int status = connection.getResponseCode();
+            try (InputStream in = status < 400 ? connection.getInputStream() : connection.getErrorStream()) {
+                if (in != null) {
+                    byte[] buffer = new byte[4096];
+                    while (in.read(buffer) > 0) {
+                        // the answer is not needed: read for the connection's reuse
+                    }
+                }
+            }
+            return status;
+        } catch (IOException e) {
+            Log.e(TAG, "the POST to " + url + " failed: " + e);
+            return 0;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
         }
     }
 

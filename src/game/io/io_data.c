@@ -7,8 +7,11 @@
 #include "building/monument_data.h"
 #include "city/city_data.h"
 #include "editor/editor_data.h"
+#include "figure/formation.h"
+#include "figure/route.h"
 #include "game/game_data.h"
 #include "io/io_data.h"
+#include "map/grid.h"
 #include "map/map_data.h"
 #include "widget/widget_data.h"
 #include "window/window_data.h"
@@ -1981,9 +1984,9 @@ chunk_entry savegame_chunk_table[SAVEGAME_CHUNKS] = {
     { 1, map_grids.building_damage, 2, 51984, NULL },
     { 1, map_canals_backup, 1, 51984, NULL },
     { 1, map_sprite_backup, 1, 51984, NULL },
-    { 1, city_figures.records, 388, 2000, NULL },
-    { 1, figure_route_figure_ids, 2, 1000, NULL },
-    { 1, city_figures.route_paths, 1, 500000, NULL },
+    { 1, NULL, 388, 2000, NULL },
+    { 1, NULL, 2, 1000, NULL },
+    { 1, NULL, 1, 500000, NULL },
     { 1, &formation_array, 144, 50, NULL },
     { 0, &formation_id_last_in_use, 4, 1, NULL },
     { 0, &formation_id_last_legion, 4, 1, NULL },
@@ -1992,7 +1995,7 @@ chunk_entry savegame_chunk_table[SAVEGAME_CHUNKS] = {
     { 0, city_player_faction, 2, 2, NULL },
     { 0, city_player_names, 32, 2, NULL },
     { 0, &city_current_player, 4, 1, NULL },
-    { 1, city_buildings.records, 264, 4000, NULL },
+    { 1, NULL, 264, 4000, NULL },
     { 0, &city_view_orientation, 4, 1, NULL },
     { 0, &game_time_tick, 4, 1, NULL },
     { 0, &game_time_day, 4, 1, NULL },
@@ -2046,7 +2049,7 @@ chunk_entry savegame_chunk_table[SAVEGAME_CHUNKS] = {
     { 0, city_message_delay, 4, 20, NULL },
     { 0, &building_burning_total, 4, 1, NULL },
     { 0, &building_burning_size, 4, 1, NULL },
-    { 0, &figure_created_sequence, 4, 1, NULL },
+    { 0, NULL, 4, 1, NULL },
     { 0, &settings_data.starting_favor, 4, 1, NULL },
     { 0, &settings_data.personal_savings_last_mission, 4, 1, NULL },
     { 0, &settings_data.current_mission_id, 4, 1, NULL },
@@ -2068,11 +2071,11 @@ chunk_entry savegame_chunk_table[SAVEGAME_CHUNKS] = {
     { 0, &city_frogs_countdown, 4, 1, NULL },
     { 0, &pyramid_speedup_countdown, 4, 1, NULL },
     { 0, &map_sweep_total, 4, 1, NULL },
-    { 0, &enemy_army_totals.enemy_formations, 4, 1, NULL },
-    { 0, &enemy_army_totals.enemy_strength, 4, 1, NULL },
-    { 0, &enemy_army_totals.legion_formations, 4, 1, NULL },
-    { 0, &enemy_army_totals.legion_strength, 4, 1, NULL },
-    { 0, &enemy_army_totals.update_counter, 4, 1, NULL },
+    { 0, NULL, 4, 1, NULL },
+    { 0, NULL, 4, 1, NULL },
+    { 0, NULL, 4, 1, NULL },
+    { 0, NULL, 4, 1, NULL },
+    { 0, NULL, 4, 1, NULL },
     { 0, building_storages, 196, 200, NULL },
     { 1, &trade_route_limits, 144, 20, NULL },
     { 1, &trade_route_traded, 144, 20, NULL },

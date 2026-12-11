@@ -3,6 +3,7 @@
 #include "platform/report.h"
 #include "platform/http.h"
 #include "platform/log.h"
+#include "platform/platform_file.h"
 #include "platform/version.h"
 
 #include <stdio.h>
@@ -12,6 +13,9 @@
 #if defined(_WIN32) && !defined(__ANDROID__)
 #include <windows.h>
 #define REPORT_SUPPORTED 1
+#elif defined(__ANDROID__)
+#include "SDL.h"
+#define REPORT_SUPPORTED 1
 #endif
 
 enum report_limits {
@@ -20,8 +24,14 @@ enum report_limits {
 
 static const char report_url[] = "https://playshhhit.com/tutankhamun";
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
 #if defined(__ANDROID__)
 #define REPORT_SYSTEM "android"
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+#define REPORT_SYSTEM "ios"
 #elif defined(_WIN64)
 #define REPORT_SYSTEM "windows-x64"
 #elif defined(_WIN32)
@@ -139,8 +149,9 @@ static void put_base64(text_buffer *b, const uint8_t *data, size_t size)
 static char *log_tail(size_t *length)
 {
     *length = 0;
+    platform_log_flush();
     const char *path = platform_log_path();
-    FILE *file = path ? fopen(path, "rb") : 0;
+    FILE *file = path ? platform_fopen(path, "rb") : 0;
     if (!file) {
         return 0;
     }
@@ -232,7 +243,13 @@ int32_t report_supported(void)
 #endif
 }
 
-#if defined(REPORT_SUPPORTED)
+#if defined(__ANDROID__)
+static int report_thread(void *context)
+{
+    post_note((report_note *) context);
+    return 0;
+}
+#elif defined(REPORT_SUPPORTED)
 static DWORD WINAPI report_thread(LPVOID context)
 {
     post_note((report_note *) context);
@@ -252,7 +269,13 @@ int32_t report_send(const char *kind, const char *title, const char *text, uint8
         return 0;
     }
     state = REPORT_SENDING;
-#if defined(REPORT_SUPPORTED)
+#if defined(__ANDROID__)
+    SDL_Thread *thread = SDL_CreateThread(report_thread, "report", note);
+    if (thread) {
+        SDL_DetachThread(thread);
+        return 1;
+    }
+#elif defined(REPORT_SUPPORTED)
     HANDLE thread = CreateThread(0, 0, report_thread, note, 0, 0);
     if (thread) {
         CloseHandle(thread);

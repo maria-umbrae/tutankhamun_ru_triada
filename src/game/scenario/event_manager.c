@@ -8,12 +8,12 @@
 // - the first random number of an event's reset only advances the seeds;
 // - without an invasion the invasion search may hand out the cheats' record.
 
-#include "core/static_init.h"
+#include "game/static_init.h"
 #include "figure/figure.h"
 #include "figure/figure_type.h"
 #include "figure/formation.h"
 #include "game/game_data.h"
-#include "platform/status_log.h"
+#include "host/status_log.h"
 #include "scenario/scenario_data.h"
 #include "scenario/scenario_internal.h"
 #include "scenario/scenario_rules.h"
@@ -189,7 +189,7 @@ static int32_t invasion_has_formation(int32_t event_id)
 static int32_t invasion_has_transport_ship(int32_t event_id)
 {
     for (int32_t i = 1; i < MAX_FIGURES; i++) {
-        const figure *f = &city_figures.records[i];
+        const figure *f = figure_get(i);
         if (f->state != FIGURE_STATE_NONE && f->type == FIGURE_ENEMY_TRANSPORT_SHIP && f->invasion_event_id == event_id) {
             return 1;
         }

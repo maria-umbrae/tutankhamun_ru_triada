@@ -547,8 +547,6 @@ extern int16_t building_list_large[4000];
 
 extern building_storage building_storages[200];
 
-extern building_table city_buildings;
-
 extern ferry_path ferry_path_records[50];
 
 extern int32_t houses_frozen;
@@ -564,8 +562,6 @@ extern uint8_t map_bitfields_backup[51984];
 extern uint8_t map_canals_backup[51984];
 
 extern uint32_t map_terrain_backup[51984];
-
-extern map_grid_set map_grids;
 
 extern int32_t undo_cost;
 
@@ -597,8 +593,6 @@ extern int32_t construction_place_cost;
 
 extern int32_t construction_ferry_first;
 
-extern pharaohmap_info map_info;
-
 extern int32_t construction_ferry_state;
 
 extern uint8_t construction_ferry_site_ok;
@@ -622,8 +616,6 @@ extern int32_t formation_id_last_legion;
 extern int32_t formation_id_last_in_use;
 
 extern int32_t storage_staff_missing;
-
-extern uint16_t *screen_rgb565_ptr;
 
 extern int32_t scenario_mausoleum_size_cached;
 

@@ -5,7 +5,10 @@
 // - when no dock is free the last dock of the list is claimed all the same;
 // - the closest fishing point's coordinates are cut to their low byte;
 // - ferry_queue_release counts against the shrinking queue, so only about half of the waiting figures are released;
-// - passengers going ashore set progress_on_tile again for each of their followers.
+// - passengers going ashore set progress_on_tile again for each of their followers;
+// - ferry_unload walks as many slots as there are passengers, empty slots (-1) included, so the passengers after an
+//   empty slot stay aboard. The original reads the figure record before the first (id -1) for an empty slot; here an
+//   empty slot is skipped, since what lies before the figures is not the original's memory.
 
 #include "figure/boats.h"
 #include "building/building.h"
@@ -237,19 +240,19 @@ static void fishing_boat_go_to_wharf(int32_t wharf_id)
 {
     const building *wharf = building_get(wharf_id);
     map_water_tile_next_to(wharf->x, wharf->y, wharf->size);
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     f->destination_x = (int16_t) map_result_x;
     f->destination_y = (int16_t) map_result_y;
     f->source_x = (int16_t) map_result_x;
     f->source_y = (int16_t) map_result_y;
-    figure_route_remove(figure_current_id);
+    figure_route_remove(figure_current_id_get());
 }
 
 void figure_fishing_boat_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     int32_t home_id = f->building_id;
     building *home = building_get(home_id);
     if (home->state != BUILDING_STATE_IN_USE) {
@@ -382,14 +385,14 @@ void figure_fishing_boat_action(void)
     }
     int32_t direction = (f->direction >= DIRECTION_COUNT) ? f->previous_tile_direction : f->direction;
     int32_t dir = direction - map_info.orientation;
-    figure_image_direction = dir;
+    figure_image_direction_set(dir);
     if (f->action_state == FIGURE_ACTION_FISHING_BOAT_FISHING) {
         dir -= FISHING_BOAT_FISHING_TURN;
-        figure_image_direction = dir;
+        figure_image_direction_set(dir);
     }
     if (dir < 0) {
         dir += DIRECTION_COUNT;
-        figure_image_direction = dir;
+        figure_image_direction_set(dir);
     }
     switch (f->action_state) {
         case FIGURE_ACTION_FISHING_BOAT_GOING_TO_FISH:
@@ -419,7 +422,7 @@ void figure_fishing_boat_action(void)
 
 void figure_fishing_spot_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->is_ghost = 0;
     f->is_boat = FIGURE_BOAT_SHIP;
@@ -590,6 +593,9 @@ void ferry_unload(int32_t figure_id, int32_t building_id)
     for (; count != 0; count--, slot++) {
         int32_t passenger_id = *slot;
         *slot = -1;
+        if (passenger_id <= 0) {
+            continue;
+        }
         figure *p = figure_get(passenger_id);
         if (p->state != FIGURE_STATE_ALIVE || p->action_state != FIGURE_ACTION_ON_FERRY) {
             continue;
@@ -646,7 +652,7 @@ void ferry_move(int32_t figure_id, int32_t slowness)
 
 static void ferry_sink(int32_t path)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     if (f->action_state != FIGURE_ACTION_CORPSE) {
         f->wait_ticks = -1;
     }
@@ -661,7 +667,7 @@ static int32_t queue_load_count(ring_queue *queue)
 
 void figure_ferry_boat_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->is_boat = FIGURE_BOAT_SHIP;
     int32_t home_id = f->building_id;
@@ -775,11 +781,11 @@ void figure_ferry_boat_action(void)
     if (f->action_state != FIGURE_ACTION_CORPSE) {
         if (f->action_state > FIGURE_ACTION_FERRY_BOAT_CREATED && f->action_state <= FIGURE_ACTION_FERRY_BOAT_CROSSING_BACK) {
             int32_t group = map_sweep_has_passed(f->x) ? IMAGE_GROUP_FIGURE_FERRY_BOAT_SWEPT : IMAGE_GROUP_FIGURE_FERRY_BOAT;
-            f->image_id = image_group(group) + (f->animation_frame / BOAT_TICKS_PER_IMAGE) * DIRECTION_COUNT + figure_image_direction;
+            f->image_id = image_group(group) + (f->animation_frame / BOAT_TICKS_PER_IMAGE) * DIRECTION_COUNT + figure_image_direction_get();
             return;
         }
         int32_t group = map_sweep_has_passed(f->x) ? IMAGE_GROUP_FIGURE_FERRY_BOAT_SWEPT_IDLE : IMAGE_GROUP_FIGURE_FERRY_BOAT_IDLE;
-        f->image_id = image_group(group) + figure_image_direction;
+        f->image_id = image_group(group) + figure_image_direction_get();
         return;
     }
     if (f->wait_ticks >= BOAT_SINKING_TICKS) {
@@ -791,7 +797,7 @@ void figure_ferry_boat_action(void)
         return;
     }
     int32_t group = map_sweep_has_passed(f->x) ? IMAGE_GROUP_FIGURE_FERRY_BOAT_SWEPT_SINKING : IMAGE_GROUP_FIGURE_FERRY_BOAT_SINKING;
-    f->image_id = (figure_image_direction / DIRECTION_COUNT) + image_group(group) + (f->wait_ticks / BOAT_TICKS_PER_IMAGE);
+    f->image_id = (figure_image_direction_get() / DIRECTION_COUNT) + image_group(group) + (f->wait_ticks / BOAT_TICKS_PER_IMAGE);
 }
 
 int32_t figure_route_find_ferry_on_path(int32_t figure_id, int32_t ferry_building_id)
@@ -807,7 +813,7 @@ int32_t figure_route_find_ferry_on_path(int32_t figure_id, int32_t ferry_buildin
             }
             return FERRY_ON_PATH_UNSTAFFED;
         }
-        grid_offset += map_grid_direction_delta[city_figures.route_paths[f->routing_path_id * 500 + i]];
+        grid_offset += map_grid_direction_delta[figure_route_paths()[f->routing_path_id * 500 + i]];
     }
     return FERRY_NOT_ON_PATH;
 }

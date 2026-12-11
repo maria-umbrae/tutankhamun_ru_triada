@@ -27,6 +27,7 @@
 #include "building/sphinx.h"
 #include "building/sun_temple.h"
 #include "core/calc.h"
+#include "core/config.h"
 #include "core/crt_compat.h"
 #include "core/random.h"
 #include "figure/boats.h"
@@ -45,7 +46,7 @@
 #include <stdint.h>
 
 
-int32_t guild_worker_rules[GUILD_WORKER_RULE_COUNT] = {
+static int32_t guild_worker_rules[GUILD_WORKER_RULE_COUNT] = {
     [GUILD_WORKER_RULE_MAX_ROAM_TICKS] = 512,
     [GUILD_WORKER_RULE_FERRY_WAIT_TICKS] = 100,
     [GUILD_WORKER_RULE_GHOST_TICKS] = 10,
@@ -69,13 +70,13 @@ static int32_t image_direction(const figure *f)
     if (dir < 0) {
         dir += 8;
     }
-    figure_image_direction = dir;
+    figure_image_direction_set(dir);
     return dir;
 }
 
 static int32_t corpse_image(int32_t base, const figure *f)
 {
-    return base + figure_corpse_offsets[f->wait_ticks / 2];
+    return base + figure_corpse_offset(f->wait_ticks / 2);
 }
 
 static void decrease_guild_figure_count(const figure *f)
@@ -185,7 +186,7 @@ static void waiting_mason_image(figure *f, int32_t figure_id, int32_t base, int3
                         f->direction = (int8_t) ((f->direction - 1) & 7);
                         break;
                 }
-                f->image_id = base + figure_image_direction;
+                f->image_id = base + figure_image_direction_get();
             }
             break;
         case 3:
@@ -196,12 +197,12 @@ static void waiting_mason_image(figure *f, int32_t figure_id, int32_t base, int3
 
 void figure_carpenter_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     if (!worker_begin(f, BUILDING_CARPENTERS_GUILD)) {
         return;
     }
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     const building *home = building_get(f->building_id);
     switch (f->action_state) {
         case FIGURE_ACTION_CORPSE:
@@ -367,10 +368,10 @@ void figure_carpenter_action(void)
 
 void figure_bricklayer_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     int32_t carries_block = 0;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     if (f->wait_ticks < 0) {
         f->wait_ticks = 0;
     }
@@ -525,7 +526,7 @@ void figure_bricklayer_action(void)
 
 void figure_stonemason_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     int32_t carries_block = 0;
     if (f->wait_ticks < 0) {
@@ -538,7 +539,7 @@ void figure_stonemason_action(void)
     f->use_cross_country = 0;
     f->is_ghost = 0;
     f->max_roam_length = (int16_t) guild_worker_rules[GUILD_WORKER_RULE_MAX_ROAM_TICKS];
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     const building *home = building_get(f->building_id);
     if (home->state != BUILDING_STATE_IN_USE || home->type != BUILDING_STONEMASONS_GUILD) {
         f->state = FIGURE_STATE_DEAD;
@@ -800,12 +801,12 @@ void figure_stonemason_action(void)
 
 void figure_tomb_artisan_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     if (!worker_begin(f, BUILDING_ARTISANS_GUILD)) {
         return;
     }
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     building *home = building_get(f->building_id);
     switch (f->action_state) {
         case FIGURE_ACTION_CORPSE:
@@ -1036,7 +1037,7 @@ static void guild_send_worker(int32_t figure_id, int16_t *stock)
     figure_get(figure_id)->action_state = FIGURE_ACTION_CARPENTER_GO_TO_SITE;
     figure_route_remove(figure_id);
     *stock -= (int16_t) guild_worker_rules[GUILD_WORKER_RULE_LOAD];
-    figure_get(figure_current_id)->roam_length = 0;
+    figure_current()->roam_length = 0;
     if (*stock < 0) {
         *stock = 0;
     }
@@ -1119,3 +1120,36 @@ void building_artisans_guild_spawn_figure(int32_t building_id)
     }
 }
 
+// The gameplay config table of the construction guild workers (core/config.h): guild_worker_rules.json, the roaming,
+// waits and task searches of the workers, the load a worker uses up and the carpenters' guild progress.
+
+
+static const config_name guild_worker_rule_names[] = {
+    { "max_roam_ticks", GUILD_WORKER_RULE_MAX_ROAM_TICKS },
+    { "ferry_wait_ticks", GUILD_WORKER_RULE_FERRY_WAIT_TICKS },
+    { "ghost_ticks", GUILD_WORKER_RULE_GHOST_TICKS },
+    { "task_search_base_ticks", GUILD_WORKER_RULE_TASK_SEARCH_BASE_TICKS },
+    { "task_search_random_ticks", GUILD_WORKER_RULE_TASK_SEARCH_RANDOM_TICKS },
+    { "guild_road_radius", GUILD_WORKER_RULE_GUILD_ROAD_RADIUS },
+    { "mausoleum_head_start_ticks", GUILD_WORKER_RULE_MAUSOLEUM_HEAD_START_TICKS },
+    { "abu_simbel_spots_in_a_row", GUILD_WORKER_RULE_ABU_SIMBEL_SPOTS_IN_A_ROW },
+    { "load", GUILD_WORKER_RULE_LOAD },
+    { "carpenter_progress", GUILD_WORKER_RULE_CARPENTER_PROGRESS },
+    { 0, 0 },
+};
+
+static const config_field guild_worker_rule_fields[] = {
+    { "value", guild_worker_rules, 1, 1, 1, 10000, 0 },
+};
+
+static const config_storage guild_worker_rule_storage[] = {
+    { guild_worker_rules, sizeof(guild_worker_rules) },
+};
+
+const config_table guild_worker_rule_table = {
+    "guild_worker_rules.json",
+    "rule",
+    guild_worker_rule_names,
+    GUILD_WORKER_RULE_COUNT,
+    CONFIG_TABLE_COLUMNS(guild_worker_rule_fields, guild_worker_rule_storage),
+};

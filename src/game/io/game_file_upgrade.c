@@ -21,7 +21,7 @@
 #include "city/population.h"
 #include "city/resource_type.h"
 #include "core/queue.h"
-#include "core/static_init.h"
+#include "game/static_init.h"
 #include "empire/empire_data.h"
 #include "figure/enemy.h"
 #include "figure/figure.h"
@@ -217,18 +217,20 @@ void game_file_upgrade_empire_object_flags(void)
 {
     for (int32_t i = 0; i < EMPIRE_OBJECT_COUNT; i++) {
         empire_object *o = &empire_map_objects[i];
-        const empire_object_before_object_flags *old = (const empire_object_before_object_flags *) o;
+        // the records are 98 bytes apart, so the old record is copied out before its 4-byte fields are read
+        empire_object_before_object_flags old;
+        memcpy(&old, o, sizeof(old));
         empire_object upgraded;
         memset(&upgraded, 0, sizeof(upgraded));
-        memcpy(&upgraded, old, sizeof(*old));
+        memcpy(&upgraded, &old, sizeof(old));
         for (int32_t resource = 0; resource < EMPIRE_OBJECT_BEFORE_OBJECT_FLAGS_MASKED_RESOURCES; resource++) {
             uint32_t bit = 1u << resource;
             uint8_t amount;
-            if (old->resources_traded_high & bit) {
+            if (old.resources_traded_high & bit) {
                 amount = TRADE_AMOUNT_HIGH;
-            } else if (old->resources_traded_medium & bit) {
+            } else if (old.resources_traded_medium & bit) {
                 amount = TRADE_AMOUNT_MEDIUM;
-            } else if (old->resources_traded_low & bit) {
+            } else if (old.resources_traded_low & bit) {
                 amount = TRADE_AMOUNT_LOW;
             } else {
                 amount = TRADE_AMOUNT_NONE;
@@ -581,7 +583,7 @@ static void set_enemy_name_group(figure *f)
 {
     uint32_t enemy = formation_get(f->formation_id)->enemy_type;
     if (enemy < ENEMY_EGYPTIAN) {
-        set_name_group(f, enemy_name_groups[enemy].group, enemy_name_groups[enemy].count);
+        set_name_group(f, enemy_name_group_entry(enemy)->group, enemy_name_group_entry(enemy)->count);
     } else {
         f->name_group = -1;
     }
@@ -590,9 +592,9 @@ static void set_enemy_name_group(figure *f)
 static const figure_name_group *type_name_group(int32_t type)
 {
     if (type == FIGURE_TOMB_ROBBER) {
-        return &figure_name_groups[FIGURE_CRIMINAL];
+        return figure_name_group_entry(FIGURE_CRIMINAL);
     }
-    return (type < FIGURE_TYPE_COUNT) ? &figure_name_groups[type] : 0;
+    return (type < FIGURE_TYPE_COUNT) ? figure_name_group_entry(type) : 0;
 }
 
 static void set_type_name_group(figure *f)

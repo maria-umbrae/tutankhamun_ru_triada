@@ -10,6 +10,7 @@
 #include "figure/enemy.h"
 #include "building/building_data.h"
 #include "core/calc.h"
+#include "core/config.h"
 #include "figure/figure.h"
 #include "figure/figure_action.h"
 #include "figure/figure_core.h"
@@ -19,6 +20,7 @@
 #include "figure/formation.h"
 #include "figure/military.h"
 #include "figure/military_internal.h"
+#include "figure/missiles.h"
 #include "figure/movement.h"
 #include "figure/route.h"
 #include "graphics/image_collection.h"
@@ -27,10 +29,26 @@
 #include "map/terrain.h"
 #include <stdint.h>
 
+static const char str_enemy_persian[8] = "PERSIAN";
+static const char str_enemy_phoenician[12] = "PHOENICIAN";
+static const char str_enemy_roman[8] = "ROMAN";
+static const char str_enemy_assyrian[12] = "ASSYRIAN";
+static const char str_enemy_canaanite[12] = "CANAANITE";
+static const char str_enemy_nubian[8] = "NUBIAN";
+static const char str_enemy_libian[8] = "LIBIAN";
+static const char str_enemy_kushite[8] = "KUSHITE";
+static const char str_enemy_mitani[8] = "MITANI";
+static const char str_enemy_hittite[8] = "HITTITE";
+static const char str_enemy_seapeople[12] = "SEAPEOPLE";
+static const char str_enemy_hyksos[8] = "HYKSOS";
+
+static const char *enemy_graphics_names[12] = { str_enemy_hyksos, str_enemy_seapeople, str_enemy_hittite, str_enemy_mitani, str_enemy_kushite, str_enemy_libian,
+    str_enemy_nubian, str_enemy_canaanite, str_enemy_assyrian, str_enemy_roman, str_enemy_phoenician, str_enemy_persian };
+
 int32_t enemy_find_soldier(int32_t x, int32_t y)
 {
     int32_t best_id = 0;
-    figure_search_best_distance = 10000;
+    figure_search_best_distance_set(10000);
     for (int32_t id = 1; id < MAX_FIGURES; id++) {
         figure *s = figure_get(id);
         if (s->state != FIGURE_STATE_ALIVE || s->action_state == FIGURE_ACTION_CORPSE || s->targeted_by_figure_id != 0 || s->type <= FIGURE_FIREMAN ||
@@ -38,8 +56,8 @@ int32_t enemy_find_soldier(int32_t x, int32_t y)
             continue;
         }
         int32_t distance = calc_maximum_distance(x, y, s->x, s->y);
-        if (distance < figure_search_best_distance) {
-            figure_search_best_distance = distance;
+        if (distance < figure_search_best_distance_get()) {
+            figure_search_best_distance_set(distance);
             best_id = id;
         }
     }
@@ -63,7 +81,7 @@ int32_t figure_combat_get_missile_target_for_enemy(int32_t figure_id, int32_t ma
     int32_t x = f->x;
     int32_t best_id = 0;
     uint32_t best_priority = 0;
-    figure_search_best_distance = max_distance;
+    figure_search_best_distance_set(max_distance);
     for (int32_t id = 1; id < MAX_FIGURES; id++) {
         figure *t = figure_get(id);
         if (t->state != FIGURE_STATE_ALIVE || t->action_state == FIGURE_ACTION_CORPSE) {
@@ -134,9 +152,9 @@ int32_t figure_combat_get_missile_target_for_enemy(int32_t figure_id, int32_t ma
                 priority = ENEMY_TARGET_OTHER;
                 break;
         }
-        if (best_priority < priority && distance < figure_search_best_distance && figure_movement_can_launch_cross_country_missile(x, y, t->x, t->y)) {
+        if (best_priority < priority && distance < figure_search_best_distance_get() && figure_movement_can_launch_cross_country_missile(x, y, t->x, t->y)) {
             best_id = id;
-            figure_search_best_distance = distance;
+            figure_search_best_distance_set(distance);
             best_priority = priority;
         }
     }
@@ -181,23 +199,23 @@ void figure_enemy_properties_init(void)
     }
     image_collection_load_file(enemy_graphics_names[enemy], 2);
     const figure_type_properties *model = enemy_model[enemy];
-    figure_properties[FIGURE_ENEMY_INFANTRY] = model[ENEMY_MODEL_INFANTRY];
-    figure_properties[FIGURE_ENEMY_ARCHER] = model[ENEMY_MODEL_ARCHER];
-    figure_properties[FIGURE_ENEMY_CHARIOT] = model[ENEMY_MODEL_CHARIOT];
-    figure_properties[FIGURE_ENEMY_WARSHIP] = model[ENEMY_MODEL_WARSHIP];
-    figure_properties[FIGURE_ENEMY_TRANSPORT_SHIP] = model[ENEMY_MODEL_TRANSPORT_SHIP];
+    *figure_properties_of(FIGURE_ENEMY_INFANTRY) = model[ENEMY_MODEL_INFANTRY];
+    *figure_properties_of(FIGURE_ENEMY_ARCHER) = model[ENEMY_MODEL_ARCHER];
+    *figure_properties_of(FIGURE_ENEMY_CHARIOT) = model[ENEMY_MODEL_CHARIOT];
+    *figure_properties_of(FIGURE_ENEMY_WARSHIP) = model[ENEMY_MODEL_WARSHIP];
+    *figure_properties_of(FIGURE_ENEMY_TRANSPORT_SHIP) = model[ENEMY_MODEL_TRANSPORT_SHIP];
 }
 
 void enemy_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     formation *m = formation_get(f->formation_id);
     city_player *player = city_player_current();
     f->terrain_usage = TERRAIN_USAGE_ENEMY;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     player->enemies++;
-    const formation_layout_spot *spot = &enemy_formation_layout_offsets[m->layout][f->index_in_formation];
+    const formation_layout_spot *spot = &enemy_formation_layout(m->layout)[f->index_in_formation];
     f->formation_position_x = (int16_t) spot->x;
     f->formation_position_y = (int16_t) spot->y;
 
@@ -236,9 +254,9 @@ void enemy_action(void)
             }
             uint8_t counter = (uint8_t) (f->wait_ticks_missile + 1);
             f->wait_ticks_missile = counter;
-            if (figure_properties[type].missile_delay < (int32_t) counter) {
+            if (figure_properties_of(type)->missile_delay < (int32_t) counter) {
                 f->wait_ticks_missile = 0;
-                if (figure_combat_get_missile_target_for_enemy(figure_id, figure_properties[type].missile_range) == 0) {
+                if (figure_combat_get_missile_target_for_enemy(figure_id, figure_properties_of(type)->missile_range) == 0) {
                     f->attack_image_offset = 0;
                 } else {
                     f->attack_image_offset = 1;
@@ -352,9 +370,9 @@ void enemy_action(void)
 
 static int32_t enemy_begin(int32_t drowns, int32_t speed_factor)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     if (drowns && (map_grids.terrain[f->grid_offset] & (TERRAIN_WATER | TERRAIN_FLOODPLAIN)) == (TERRAIN_WATER | TERRAIN_FLOODPLAIN)) {
-        figure_set_state_dead(figure_current_id);
+        figure_set_state_dead(figure_current_id_get());
         return 0;
     }
     uint8_t frame = (uint8_t) (f->animation_frame + 1);
@@ -379,11 +397,11 @@ static int32_t enemy_image_direction(const figure *f, int32_t missiles, int32_t 
     } else {
         dir = f->previous_tile_direction;
     }
-    figure_image_direction = dir - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += DIRECTION_COUNT;
+    figure_image_direction_set(dir - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (DIRECTION_COUNT));
     }
-    return figure_image_direction;
+    return figure_image_direction_get();
 }
 
 static int32_t enemy_attack_image(const figure *f, int32_t base, int32_t dir)
@@ -396,13 +414,13 @@ static int32_t enemy_attack_image(const figure *f, int32_t base, int32_t dir)
 
 static void enemy_images_foot(figure *f, int32_t attack, int32_t corpse, int32_t walk, int32_t missile_frames)
 {
-    int32_t dir = figure_image_direction;
+    int32_t dir = figure_image_direction_get();
     if (f->action_state == FIGURE_ACTION_ATTACK) {
         f->image_id = enemy_attack_image(f, attack, dir);
     } else if (missile_frames && f->action_state == FIGURE_ACTION_ENEMY_INITIAL) {
-        f->image_id = (int32_t) (dir + figure_missile_frames[f->attack_image_offset >> 1] * 8u + attack);
+        f->image_id = (int32_t) (dir + figure_missile_frames_get()[f->attack_image_offset >> 1] * 8u + attack);
     } else if (f->action_state == FIGURE_ACTION_CORPSE) {
-        f->image_id = (int32_t) (figure_corpse_offsets[f->wait_ticks / 2] + corpse);
+        f->image_id = (int32_t) (figure_corpse_offset(f->wait_ticks / 2) + corpse);
     } else if (f->direction == DIRECTION_ATTACK) {
         f->image_id = (int32_t) (dir + (f->animation_frame >> 1) * 8u + attack);
     } else {
@@ -410,7 +428,7 @@ static void enemy_images_foot(figure *f, int32_t attack, int32_t corpse, int32_t
     }
 }
 
-enemy_cart_offset enemy_cart_offsets[DIRECTION_COUNT] = {
+static enemy_cart_offset enemy_cart_offsets[DIRECTION_COUNT] = {
     [DIRECTION_TOP] = { .dx = 22, .dy = -18 },
     [DIRECTION_TOP_RIGHT] = { .dx = 27, .dy = -3 },
     [DIRECTION_RIGHT] = { .dx = 23, .dy = 17 },
@@ -430,18 +448,18 @@ static void enemy_set_cart(figure *f, int32_t dir)
 
 static void enemy_images_rider(figure *f, int32_t base)
 {
-    int32_t dir = figure_image_direction;
+    int32_t dir = figure_image_direction_get();
     if (f->direction != DIRECTION_ATTACK) {
         if (f->action_state == FIGURE_ACTION_ATTACK) {
             f->image_id = dir + base;
             return;
         }
         if (f->action_state == FIGURE_ACTION_ENEMY_INITIAL) {
-            f->image_id = (int32_t) (dir + ENEMY_IMAGE_RIDER_MISSILE + figure_missile_frames[f->attack_image_offset >> 1] * 8u + base);
+            f->image_id = (int32_t) (dir + ENEMY_IMAGE_RIDER_MISSILE + figure_missile_frames_get()[f->attack_image_offset >> 1] * 8u + base);
             return;
         }
         if (f->action_state == FIGURE_ACTION_CORPSE) {
-            f->image_id = (int32_t) (figure_corpse_offsets[f->wait_ticks / 2] + ENEMY_IMAGE_RIDER_CORPSE + base);
+            f->image_id = (int32_t) (figure_corpse_offset(f->wait_ticks / 2) + ENEMY_IMAGE_RIDER_CORPSE + base);
             return;
         }
     }
@@ -455,7 +473,7 @@ typedef struct {
     int16_t attack_alt_group, attack_group, corpse_alt_group, corpse_group, walk_alt_group, walk_group;
 } enemy_foot;
 
-enemy_foot_rule enemy_foot_rules[ENEMY_FOOT_KINDS] = {
+static enemy_foot_rule enemy_foot_rules[ENEMY_FOOT_KINDS] = {
     [ENEMY_FOOT_ARCHER] = { .speed_factor = 1, .attack_sound = ENEMY_NO_ATTACK_SOUND },
     [ENEMY_FOOT_INFANTRY] = { .speed_factor = 1, .attack_sound = ENEMY_NO_ATTACK_SOUND },
     [ENEMY_FOOT_CHARIOT] = { .speed_factor = 1, .attack_sound = ENEMY_NO_ATTACK_SOUND },
@@ -540,7 +558,7 @@ static void enemy_foot_action(enum enemy_foot_kind kind)
 {
     const enemy_foot *t = &enemy_foot_types[kind];
     const enemy_foot_rule *rule = &enemy_foot_rules[kind];
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     int32_t formation_id = f->formation_id;
     if (!enemy_begin(1, rule->speed_factor)) {
         return;
@@ -551,12 +569,12 @@ static void enemy_foot_action(enum enemy_foot_kind kind)
     enemy_action();
     int32_t plays_attack_sound = rule->attack_sound != ENEMY_NO_ATTACK_SOUND && f->action_state == FIGURE_ACTION_ATTACK;
     if (plays_attack_sound && t->sound_before_direction) {
-        sound_figure_play(figure_current_id, rule->attack_sound, 2);
+        sound_figure_play(figure_current_id_get(), rule->attack_sound, 2);
     }
     int32_t dir = enemy_image_direction(f, t->follows_missiles, formation_id);
     if (plays_attack_sound && !t->sound_before_direction) {
-        sound_figure_play(figure_current_id, rule->attack_sound, 2);
-        dir = figure_image_direction;
+        sound_figure_play(figure_current_id_get(), rule->attack_sound, 2);
+        dir = figure_image_direction_get();
     }
     int32_t attack = enemy_image(t->attack_alt_group, t->attack_group);
     int32_t corpse = enemy_image(t->corpse_alt_group, t->corpse_group);
@@ -568,7 +586,7 @@ static void enemy_foot_action(enum enemy_foot_kind kind)
 
 static void enemy_rider_action(int32_t drowns, int32_t speed_factor)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     int32_t formation_id = f->formation_id;
     if (!enemy_begin(drowns, speed_factor)) {
         return;
@@ -582,10 +600,10 @@ void figure_enemy_elephant_action(void)
 {
     enemy_begin(0, 1);
     enemy_action();
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     int32_t dir = enemy_image_direction(f, 0, 0);
     if (f->direction != DIRECTION_ATTACK && f->action_state == FIGURE_ACTION_CORPSE) {
-        f->image_id = (int32_t) (figure_corpse_offsets[f->wait_ticks / 2] + ENEMY_IMAGE_ELEPHANT_CORPSE + image_group(IMAGE_GROUP_FIGURE_ENEMY_ELEPHANT));
+        f->image_id = (int32_t) (figure_corpse_offset(f->wait_ticks / 2) + ENEMY_IMAGE_ELEPHANT_CORPSE + image_group(IMAGE_GROUP_FIGURE_ENEMY_ELEPHANT));
     } else {
         f->image_id = (int32_t) (dir + f->animation_frame * 8u + image_group(IMAGE_GROUP_FIGURE_ENEMY_ELEPHANT));
     }
@@ -595,13 +613,13 @@ void figure_enemy_barbarian_chariot_action(void)
 {
     enemy_begin(0, 3);
     enemy_action();
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     int32_t dir = enemy_image_direction(f, 0, 0);
     int32_t base = image_group(IMAGE_GROUP_FIGURE_ENEMY_CHARIOT);
     if (f->direction == DIRECTION_ATTACK || f->action_state == FIGURE_ACTION_ATTACK) {
         f->image_id = (int32_t) (dir + ENEMY_IMAGE_CHARIOT_FIGHT + (f->animation_frame >> 1) * 8u + base);
     } else if (f->action_state == FIGURE_ACTION_CORPSE) {
-        f->image_id = (int32_t) (figure_corpse_offsets[f->wait_ticks / 2] + ENEMY_IMAGE_CHARIOT_CORPSE + base);
+        f->image_id = (int32_t) (figure_corpse_offset(f->wait_ticks / 2) + ENEMY_IMAGE_CHARIOT_CORPSE + base);
     } else {
         f->image_id = (int32_t) (dir + f->animation_frame * 8u + base);
     }
@@ -609,7 +627,7 @@ void figure_enemy_barbarian_chariot_action(void)
 
 static void enemy_plain_action(int32_t drowns, int32_t speed_factor, int32_t missiles)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     int32_t formation_id = f->formation_id;
     if (!enemy_begin(drowns, speed_factor)) {
         return;
@@ -620,9 +638,9 @@ static void enemy_plain_action(int32_t drowns, int32_t speed_factor, int32_t mis
 
 void figure_kingdom_soldier_action(void)
 {
-    figure *f = figure_get(figure_current_id);
+    figure *f = figure_current();
     if ((map_grids.terrain[f->grid_offset] & (TERRAIN_WATER | TERRAIN_FLOODPLAIN)) == (TERRAIN_WATER | TERRAIN_FLOODPLAIN)) {
-        figure_set_state_dead(figure_current_id);
+        figure_set_state_dead(figure_current_id_get());
         return;
     }
     city_player_current()->kingdom_soldiers++;
@@ -635,7 +653,7 @@ void figure_kingdom_soldier_action(void)
     } else if (f->action_state == FIGURE_ACTION_ENEMY_ATTACKING) {
         f->image_id = image_group(IMAGE_GROUP_FIGURE_ENEMY_ALT_CHARIOT) + dir;
     } else if (f->action_state == FIGURE_ACTION_CORPSE) {
-        f->image_id = (int32_t) (figure_corpse_offsets[f->wait_ticks / 2] + ENEMY_IMAGE_KINGDOM_SOLDIER_CORPSE + base);
+        f->image_id = (int32_t) (figure_corpse_offset(f->wait_ticks / 2) + ENEMY_IMAGE_KINGDOM_SOLDIER_CORPSE + base);
     } else {
         f->image_id = (int32_t) (base + ENEMY_IMAGE_KINGDOM_SOLDIER_WALK + f->animation_frame * 8u + dir);
     }
@@ -693,3 +711,52 @@ void figure_bedouin_action(void)
 {
     enemy_foot_action(ENEMY_FOOT_BEDOUIN);
 }
+
+// The gameplay config tables of the enemy soldiers (core/config.h): enemy_cart_offsets.json (per direction where an
+// enemy chariot's cart is drawn) and enemy_foot_rules.json (per foot enemy type its speed factor and attack sound).
+
+
+static const config_field enemy_cart_offset_fields[] = {
+    { "dx", &enemy_cart_offsets[0].dx, (int32_t) (sizeof(enemy_cart_offset) / sizeof(int32_t)), 1, INT8_MIN, INT8_MAX, 0 },
+    { "dy", &enemy_cart_offsets[0].dy, (int32_t) (sizeof(enemy_cart_offset) / sizeof(int32_t)), 1, INT8_MIN, INT8_MAX, 0 },
+};
+
+static const config_storage enemy_cart_offset_storage[] = {
+    { enemy_cart_offsets, sizeof(enemy_cart_offsets) },
+};
+
+const config_table enemy_cart_offset_table = {
+    "enemy_cart_offsets.json",
+    "direction",
+    config_direction_names,
+    DIRECTION_COUNT,
+    CONFIG_TABLE_COLUMNS(enemy_cart_offset_fields, enemy_cart_offset_storage),
+};
+
+static const config_name enemy_foot_names[] = {
+    { "FIGURE_ENEMY_ARCHER", ENEMY_FOOT_ARCHER },
+    { "FIGURE_ENEMY_INFANTRY", ENEMY_FOOT_INFANTRY },
+    { "FIGURE_ENEMY_CHARIOT", ENEMY_FOOT_CHARIOT },
+    { "FIGURE_ENEMY_EGYPTIAN_INFANTRY", ENEMY_FOOT_EGYPTIAN_INFANTRY },
+    { "FIGURE_ENEMY_EGYPTIAN_ARCHER", ENEMY_FOOT_EGYPTIAN_ARCHER },
+    { "FIGURE_ENEMY_EGYPTIAN_CHARIOT", ENEMY_FOOT_EGYPTIAN_CHARIOT },
+    { "FIGURE_BEDOUIN", ENEMY_FOOT_BEDOUIN },
+    { 0, 0 },
+};
+
+static const config_field enemy_foot_rule_fields[] = {
+    { "speed_factor", &enemy_foot_rules[0].speed_factor, (int32_t) (sizeof(enemy_foot_rule) / sizeof(int32_t)), 1, 1, UINT8_MAX, 0 },
+    { "attack_sound", &enemy_foot_rules[0].attack_sound, (int32_t) (sizeof(enemy_foot_rule) / sizeof(int32_t)), 1, ENEMY_NO_ATTACK_SOUND, 32, 0 },
+};
+
+static const config_storage enemy_foot_rule_storage[] = {
+    { enemy_foot_rules, sizeof(enemy_foot_rules) },
+};
+
+const config_table enemy_foot_rule_table = {
+    "enemy_foot_rules.json",
+    "figure_type",
+    enemy_foot_names,
+    ENEMY_FOOT_KINDS,
+    CONFIG_TABLE_COLUMNS(enemy_foot_rule_fields, enemy_foot_rule_storage),
+};

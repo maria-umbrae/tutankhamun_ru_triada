@@ -14,6 +14,7 @@
 #include "building/destroy_enemy.h"
 #include "building/ferry_landing.h"
 #include "core/calc.h"
+#include "core/config.h"
 #include "core/queue.h"
 #include "figure/boats.h"
 #include "figure/enemy_ships.h"
@@ -34,7 +35,7 @@
 #include "map/terrain.h"
 #include <stdint.h>
 
-int32_t movement_rules[MOVEMENT_RULE_COUNT] = {
+static int32_t movement_rules[MOVEMENT_RULE_COUNT] = {
     [MOVEMENT_RULE_BUILDING_MAX_DAMAGE] = 10,
     [MOVEMENT_RULE_WALL_MAX_DAMAGE] = 200,
     [MOVEMENT_RULE_GATEHOUSE_MAX_DAMAGE] = 400,
@@ -63,7 +64,7 @@ void figure_movement_set_next_route_tile_direction(int32_t figure_id)
         figure_route_remove(figure_id);
         f->direction = DIRECTION_AT_DESTINATION;
     } else {
-        f->direction = (int8_t) city_figures.route_paths[f->routing_path_id * MAX_PATH_LENGTH + f->routing_path_current_tile];
+        f->direction = (int8_t) figure_route_paths()[f->routing_path_id * MAX_PATH_LENGTH + f->routing_path_current_tile];
     }
 }
 
@@ -253,7 +254,7 @@ void figure_movement_advance_route_tile(int32_t figure_id)
         }
     }
     if ((masked & TERRAIN_ROAD) || (masked & (TERRAIN_WALKABLE_BUILDING | TERRAIN_ACCESS_RAMP))) {
-        if (!figure_roaming_enabled || !(masked & TERRAIN_BUILDING)) {
+        if (!figure_roaming_enabled_get() || !(masked & TERRAIN_BUILDING)) {
             return;
         }
         switch (b->type) {
@@ -297,7 +298,7 @@ void figure_movement_advance_route_tile(int32_t figure_id)
     if (building_type == BUILDING_FESTIVAL_SQUARE) {
         return;
     }
-    if (building_type != BUILDING_FERRY_LANDING || figure_roaming_enabled) {
+    if (building_type != BUILDING_FERRY_LANDING || figure_roaming_enabled_get()) {
         f->direction = DIRECTION_REROUTE;
         return;
     }
@@ -501,7 +502,7 @@ void figure_movement_walk_ticks(int32_t figure_id, int32_t num_ticks)
         }
         figure_movement_advance_tick(figure_id);
     }
-    figure_roaming_enabled = 0;
+    figure_roaming_enabled_set(0);
 }
 
 void figure_movement_move_ticks(int32_t figure_id, int32_t speed)
@@ -773,8 +774,8 @@ void figure_movement_roam_ticks(int32_t figure_id, int32_t num_ticks)
     figure *f = figure_get(figure_id);
     int32_t attempts = 0;
     if (!f->roam_choose_destination) {
-        figure_roaming_enabled = 1;
-        figure_movement_move_ticks(figure_current_id, figure_properties[f->type].speed);
+        figure_roaming_enabled_set(1);
+        figure_movement_move_ticks(figure_current_id_get(), figure_properties_of(f->type)->speed);
         if (f->direction == DIRECTION_REROUTE || f->direction == DIRECTION_LOST) {
             f->roam_choose_destination = 1;
         } else if (f->direction == DIRECTION_AT_DESTINATION) {
@@ -798,7 +799,7 @@ void figure_movement_roam_ticks(int32_t figure_id, int32_t num_ticks)
             }
             int32_t roads = map_get_adjacent_road_tiles_for_roaming(f->grid_offset, figure_id);
             if (roads <= 0) {
-                figure *current = figure_get(figure_current_id);
+                figure *current = figure_current();
                 current->roam_length = current->max_roam_length;
                 return;
             }
@@ -1036,3 +1037,32 @@ int32_t figure_movement_can_launch_cross_country_missile(int32_t x_src, int32_t 
     }
     return 0;
 }
+
+// The gameplay config table of the figure movement (core/config.h): movement_rules.json, the most damage a blocked
+// enemy does to a building, wall or gatehouse, and where and how far a roamer looks for its first road.
+
+
+static const config_name movement_rule_names[] = {
+    { "building_max_damage", MOVEMENT_RULE_BUILDING_MAX_DAMAGE },
+    { "wall_max_damage", MOVEMENT_RULE_WALL_MAX_DAMAGE },
+    { "gatehouse_max_damage", MOVEMENT_RULE_GATEHOUSE_MAX_DAMAGE },
+    { "roam_start_distance", MOVEMENT_RULE_ROAM_START_DISTANCE },
+    { "roam_road_radius", MOVEMENT_RULE_ROAM_ROAD_RADIUS },
+    { 0, 0 },
+};
+
+static const config_field movement_rule_fields[] = {
+    { "value", movement_rules, 1, 1, 0, 10000, 0 },
+};
+
+static const config_storage movement_rule_storage[] = {
+    { movement_rules, sizeof(movement_rules) },
+};
+
+const config_table movement_rule_table = {
+    "movement_rules.json",
+    "rule",
+    movement_rule_names,
+    MOVEMENT_RULE_COUNT,
+    CONFIG_TABLE_COLUMNS(movement_rule_fields, movement_rule_storage),
+};

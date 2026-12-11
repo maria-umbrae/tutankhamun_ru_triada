@@ -15,6 +15,7 @@
 #include "building/building_type.h"
 #include "building/temple_complex.h"
 #include "core/calc.h"
+#include "core/config.h"
 #include "figure/animals.h"
 #include "figure/figure.h"
 #include "figure/figure_action.h"
@@ -35,6 +36,243 @@
 #include <stdint.h>
 #include <string.h>
 
+static const formation_layout_spot enemy_formation_spots[ENEMY_FORMATION_LAYOUTS][ENEMY_FORMATION_SPOT_DIRECTIONS][ENEMY_FORMATION_SPOTS] = {
+    {
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, 8 }, { 3, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { 8, -3 }, { 8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, -8 }, { 3, -8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { -8, -3 }, { -8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+    },
+    {
+        {
+            { 0, 0 }, { -6, 0 }, { 6, 0 }, { -6, 2 }, { 6, 2 }, { -2, 4 }, { 4, 6 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -6 }, { 0, 6 }, { 2, -6 }, { 2, 6 }, { 4, -2 }, { 6, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { -6, 0 }, { 6, 0 }, { -6, -2 }, { 6, -2 }, { -4, -6 }, { 4, -6 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -6 }, { 0, 6 }, { -2, -6 }, { -2, 6 }, { -6, -4 }, { -6, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+    },
+    {
+        {
+            { 0, 0 }, { -6, 0 }, { 6, 0 }, { -6, 2 }, { 6, 2 }, { -2, 4 }, { 4, 6 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -6 }, { 0, 6 }, { 2, -6 }, { 2, 6 }, { 4, -2 }, { 6, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { -6, 0 }, { 6, 0 }, { -6, -2 }, { 6, -2 }, { -4, -6 }, { 4, -6 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -6 }, { 0, 6 }, { -2, -6 }, { -2, 6 }, { -6, -4 }, { -6, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+    },
+    {
+        {
+            { 0, 0 }, { -6, 0 }, { 6, 0 }, { -6, 2 }, { 6, 2 }, { -2, 4 }, { 4, 6 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -6 }, { 0, 6 }, { 2, -6 }, { 2, 6 }, { 4, -2 }, { 6, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { -6, 0 }, { 6, 0 }, { -6, -2 }, { 6, -2 }, { -4, -6 }, { 4, -6 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -6 }, { 0, 6 }, { -2, -6 }, { -2, 6 }, { -6, -4 }, { -6, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+    },
+    {
+        {
+            { 0, 0 }, { -6, 0 }, { 6, 0 }, { -6, 2 }, { 6, 2 }, { -2, 4 }, { 4, 6 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -6 }, { 0, 6 }, { 2, -6 }, { 2, 6 }, { 4, -2 }, { 6, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { -6, 0 }, { 6, 0 }, { -6, -2 }, { 6, -2 }, { -4, -6 }, { 4, -6 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -6 }, { 0, 6 }, { -2, -6 }, { -2, 6 }, { -6, -4 }, { -6, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+    },
+    {
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, 8 }, { 3, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { 8, -3 }, { 8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, -8 }, { 3, -8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { -8, -3 }, { -8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+    },
+    {
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, 8 }, { 3, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { 8, -3 }, { 8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, -8 }, { 3, -8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { -8, -3 }, { -8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+    },
+    {
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, 8 }, { 3, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { 8, -3 }, { 8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, -8 }, { 3, -8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { -8, -3 }, { -8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+    },
+    {
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, 8 }, { 3, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { 8, -3 }, { 8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, -8 }, { 3, -8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { -8, -3 }, { -8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+    },
+    {
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, 8 }, { 3, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { 8, -3 }, { 8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, -8 }, { 3, -8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { -8, -3 }, { -8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+    },
+    {
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, 8 }, { 3, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { 8, -3 }, { 8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, -8 }, { 3, -8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { -8, -3 }, { -8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+    },
+    {
+        {
+            { 0, 0 }, { -4, 0 }, { 4, 0 }, { -12, 0 }, { 12, 0 }, { -4, 12 }, { 4, 12 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -4 }, { 0, 4 }, { 0, -12 }, { 0, 12 }, { 12, -4 }, { 12, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { -4, 0 }, { 4, 0 }, { -12, 0 }, { 12, 0 }, { -4, -12 }, { 4, -12 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -4 }, { 0, 4 }, { 0, -12 }, { 0, 12 }, { -12, -4 }, { -12, 4 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+    },
+    {
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, 8 }, { 3, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { 8, -3 }, { 8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { -3, 0 }, { 3, 0 }, { -8, 0 }, { 8, 0 }, { -3, -8 }, { 3, -8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+        {
+            { 0, 0 }, { 0, -3 }, { 0, 3 }, { 0, -8 }, { 0, 8 }, { -8, -3 }, { -8, 3 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+            { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+        },
+    },
+};
+
 int32_t formation_enemy_move_offsets[50];
 
 uint8_t formation_empty_event_flags[52];
@@ -46,7 +284,7 @@ static uint8_t mission_reserved_legion_id(int32_t slot)
     return record_savings.started.legions[slot].legion_id;
 }
 
-int32_t formation_morale_rules[FORMATION_MORALE_RULE_COUNT] = {
+static int32_t formation_morale_rules[FORMATION_MORALE_RULE_COUNT] = {
     [FORMATION_MORALE_RULE_NEW_LEGION] = 50,
     [FORMATION_MORALE_RULE_CHARIOTEERS_MAX] = 80,
     [FORMATION_MORALE_RULE_TRAINED_CHARIOTEERS_MAX] = 100,
@@ -294,7 +532,7 @@ void formation_calculate_figures(void)
         int32_t id = f->formation_id;
         formation *m = formation_get(id);
         m->num_figures++;
-        m->max_total_damage += (int16_t) figure_properties[f->type].max_damage;
+        m->max_total_damage += (int16_t) figure_properties_of(f->type)->max_damage;
         m->total_damage += f->damage;
         if (f->formation_at_rest != 1) {
             m->is_at_fort = 0;
@@ -307,10 +545,10 @@ void formation_calculate_figures(void)
             }
         }
     }
-    enemy_army_totals.enemy_formations = 0;
-    enemy_army_totals.enemy_strength = 0;
-    enemy_army_totals.legion_formations = 0;
-    enemy_army_totals.legion_strength = 0;
+    enemy_army_totals_get()->enemy_formations = 0;
+    enemy_army_totals_get()->enemy_strength = 0;
+    enemy_army_totals_get()->legion_formations = 0;
+    enemy_army_totals_get()->legion_strength = 0;
     for (int32_t id = 1; id < MAX_FORMATIONS; id++) {
         formation *m = formation_get(id);
         if (m->in_use != 1 || m->herd_kind) {
@@ -328,14 +566,14 @@ void formation_calculate_figures(void)
                     m->is_halted = 0;
                 }
             }
-            enemy_army_totals.legion_formations++;
-            enemy_army_totals.legion_strength += m->num_figures;
+            enemy_army_totals_get()->legion_formations++;
+            enemy_army_totals_get()->legion_strength += m->num_figures;
             if (m->figure_type == FIGURE_CHARIOTEER) {
-                enemy_army_totals.legion_strength += m->num_figures >> 1;
+                enemy_army_totals_get()->legion_strength += m->num_figures >> 1;
             }
         } else if (num) {
-            enemy_army_totals.enemy_formations++;
-            enemy_army_totals.enemy_strength += num;
+            enemy_army_totals_get()->enemy_formations++;
+            enemy_army_totals_get()->enemy_strength += num;
         } else {
             int32_t event_id = m->invasion_event_id;
             int32_t known = 0;
@@ -478,7 +716,7 @@ void formation_legion_update(void)
             if (legion->layout != FORMATION_MOP_UP) {
                 continue;
             }
-            if (player->rioters + player->attacking_natives + enemy_army_totals.enemy_formations < 1) {
+            if (player->rioters + player->attacking_natives + enemy_army_totals_get()->enemy_formations < 1) {
                 legion->layout = legion->prev_layout;
                 continue;
             }
@@ -521,15 +759,15 @@ void formation_enemy_update(void)
 {
     const city_player *player = city_player_current();
     int32_t target_found = ENEMY_TARGET_NONE;
-    if (enemy_army_totals.enemy_formations < 1) {
+    if (enemy_army_totals_get()->enemy_formations < 1) {
         for (scenario_event *inv = scenario_invasion_next(&scenario_events, 0, 1); inv; inv = scenario_invasion_next(&scenario_events, inv, 1)) {
             inv->data.invasion.ignore_soldiers = 0;
         }
         formation_set_enemy_destination(0);
         return;
     }
-    if (++enemy_army_totals.update_counter > 4) {
-        enemy_army_totals.update_counter = 0;
+    if (++enemy_army_totals_get()->update_counter > 4) {
+        enemy_army_totals_get()->update_counter = 0;
         formation_update_soldier_strength();
     }
     for (scenario_event *inv = scenario_invasion_next(&scenario_events, 0, 1); inv; inv = scenario_invasion_next(&scenario_events, inv, 1)) {
@@ -543,7 +781,7 @@ void formation_enemy_update(void)
         }
         int32_t event_id = enemy->invasion_event_id;
         scenario_event *inv = scenario_invasion_event_at(&scenario_events, event_id);
-        if ((enemy_army_totals.enemy_strength > (enemy_army_totals.legion_strength * 2)) && enemy->figure_type != FIGURE_ARCHER) {
+        if ((enemy_army_totals_get()->enemy_strength > (enemy_army_totals_get()->legion_strength * 2)) && enemy->figure_type != FIGURE_ARCHER) {
             inv->data.invasion.ignore_soldiers = 1;
         }
         if (enemy->missile_fired) {
@@ -713,8 +951,8 @@ void formation_enemy_update(void)
             const formation_layout_spot *spots = enemy_formation_spots[inv->data.invasion.layout][enemy->orientation >> 1];
             const formation_layout_spot *spot = &spots[enemy->invasion_formation_index];
             if (formation_enemy_move_formation_to(id, spot->x + inv->data.invasion.home_x, spot->y + inv->data.invasion.home_y)) {
-                enemy->destination_x = (int16_t) formation_move_result_x;
-                enemy->destination_y = (int16_t) formation_move_result_y;
+                enemy->destination_x = (int16_t) formation_move_result_x_get();
+                enemy->destination_y = (int16_t) formation_move_result_y_get();
             }
         }
     }
@@ -759,7 +997,7 @@ int32_t formation_enemy_move_formation_to(int32_t formation_id, int32_t x, int32
 {
     formation *m = formation_get(formation_id);
     int32_t num = m->num_figures;
-    const formation_layout_spot *layout = enemy_formation_layout_offsets[m->layout];
+    const formation_layout_spot *layout = enemy_formation_layout(m->layout);
     int32_t base = layout[0].x + (layout[0].y * GRID_SIZE);
     formation_enemy_move_offsets[0] = 0;
     for (int32_t i = 1; i < num; i++) {
@@ -798,8 +1036,8 @@ int32_t formation_enemy_move_formation_to(int32_t formation_id, int32_t x, int32
                     }
                 }
                 if (ok) {
-                    formation_move_result_x = xx;
-                    formation_move_result_y = yy;
+                    formation_move_result_x_set(xx);
+                    formation_move_result_y_set(yy);
                     return 1;
                 }
             }
@@ -1008,16 +1246,7 @@ void formation_change_all_enemy_morale(int32_t amount)
 
 uint8_t *formation_memory_past_records(int32_t offset)
 {
-    int32_t *const counters[] = { &figure_roaming_enabled, &figure_search_best_distance, &figure_highest_id, &figure_unused_counter };
-    int32_t counter_bytes = (int32_t) sizeof(counters) / (int32_t) sizeof(counters[0]) * (int32_t) sizeof(int32_t);
-    if (offset < counter_bytes) {
-        return (uint8_t *) counters[offset / (int32_t) sizeof(int32_t)] + (offset % (int32_t) sizeof(int32_t));
-    }
-    offset -= counter_bytes;
-    if (offset < (int32_t) sizeof(city_figures)) {
-        return (uint8_t *) &city_figures + offset;
-    }
-    return 0;
+    return figure_bytes_past_formations(offset);
 }
 
 int32_t formation_create_legion(int32_t building_id)
@@ -1089,3 +1318,52 @@ int32_t formation_create_legion(int32_t building_id)
     }
     return id;
 }
+
+// The gameplay config table of the legions' morale (core/config.h): formation_morale_rules.json, the morale losses of
+// a legion by the share of its soldiers that died.
+
+
+static const config_name formation_morale_rule_names[] = {
+    { "new_legion", FORMATION_MORALE_RULE_NEW_LEGION },
+    { "charioteers_max", FORMATION_MORALE_RULE_CHARIOTEERS_MAX },
+    { "trained_charioteers_max", FORMATION_MORALE_RULE_TRAINED_CHARIOTEERS_MAX },
+    { "kingdom_soldiers_max", FORMATION_MORALE_RULE_KINGDOM_SOLDIERS_MAX },
+    { "foot_soldiers_max", FORMATION_MORALE_RULE_FOOT_SOLDIERS_MAX },
+    { "trained_foot_soldiers_max", FORMATION_MORALE_RULE_TRAINED_FOOT_SOLDIERS_MAX },
+    { "enemy_max", FORMATION_MORALE_RULE_ENEMY_MAX },
+    { "enemy_13_max", FORMATION_MORALE_RULE_ENEMY_13_MAX },
+    { "at_fort_gain", FORMATION_MORALE_RULE_AT_FORT_GAIN },
+    { "away_loss", FORMATION_MORALE_RULE_AWAY_LOSS },
+    { "months_away_without_loss", FORMATION_MORALE_RULE_MONTHS_AWAY_WITHOUT_LOSS },
+    { "low", FORMATION_MORALE_RULE_LOW },
+    { "very_low", FORMATION_MORALE_RULE_VERY_LOW },
+    { "rout_swing", FORMATION_MORALE_RULE_ROUT_SWING },
+    { "death_share_1", FORMATION_MORALE_RULE_DEATH_SHARE_1 },
+    { "death_share_2", FORMATION_MORALE_RULE_DEATH_SHARE_2 },
+    { "death_share_3", FORMATION_MORALE_RULE_DEATH_SHARE_3 },
+    { "death_share_4", FORMATION_MORALE_RULE_DEATH_SHARE_4 },
+    { "death_share_5", FORMATION_MORALE_RULE_DEATH_SHARE_5 },
+    { "death_loss_1", FORMATION_MORALE_RULE_DEATH_LOSS_1 },
+    { "death_loss_2", FORMATION_MORALE_RULE_DEATH_LOSS_2 },
+    { "death_loss_3", FORMATION_MORALE_RULE_DEATH_LOSS_3 },
+    { "death_loss_4", FORMATION_MORALE_RULE_DEATH_LOSS_4 },
+    { "death_loss_5", FORMATION_MORALE_RULE_DEATH_LOSS_5 },
+    { "death_loss_6", FORMATION_MORALE_RULE_DEATH_LOSS_6 },
+    { 0, 0 },
+};
+
+static const config_field formation_morale_rule_fields[] = {
+    { "value", formation_morale_rules, 1, 1, 0, 100, 0 },
+};
+
+static const config_storage formation_morale_rule_storage[] = {
+    { formation_morale_rules, sizeof(formation_morale_rules) },
+};
+
+const config_table formation_morale_rule_table = {
+    "formation_morale_rules.json",
+    "rule",
+    formation_morale_rule_names,
+    FORMATION_MORALE_RULE_COUNT,
+    CONFIG_TABLE_COLUMNS(formation_morale_rule_fields, formation_morale_rule_storage),
+};

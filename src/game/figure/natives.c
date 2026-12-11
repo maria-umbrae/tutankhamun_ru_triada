@@ -11,6 +11,7 @@
 #include "building/building.h"
 #include "building/building_data.h"
 #include "city/city_player.h"
+#include "core/config.h"
 #include "core/crt_compat.h"
 #include "core/random.h"
 #include "figure/figure.h"
@@ -33,9 +34,9 @@
 
 int32_t emigrant_cart_direction;
 
-int32_t flotsam_bob_frames[FLOTSAM_BOB_FRAMES] = { 0, 1, 2, 3, 4, 4, 4, 3, 2, 1, 0, 0 };
-int32_t flotsam_debris_frames[FLOTSAM_DEBRIS_FRAMES] = { 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 3, 2, 1, 0, 0, 1, 1, 2, 2, 1, 1, 0, 0, 0 };
-int32_t flotsam_sinking_frames[FLOTSAM_DEBRIS_FRAMES] = { 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+static int32_t flotsam_bob_frames[FLOTSAM_BOB_FRAMES] = { 0, 1, 2, 3, 4, 4, 4, 3, 2, 1, 0, 0 };
+static int32_t flotsam_debris_frames[FLOTSAM_DEBRIS_FRAMES] = { 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 3, 2, 1, 0, 0, 1, 1, 2, 2, 1, 1, 0, 0, 0 };
+static int32_t flotsam_sinking_frames[FLOTSAM_DEBRIS_FRAMES] = { 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 
 static void advance_frame(figure *f, int32_t frames)
 {
@@ -53,18 +54,18 @@ static void emigrant_set_cart_offset(figure *f, int32_t dir)
         if (emigrant_cart_direction > DIRECTION_TOP_LEFT) {
             emigrant_cart_direction = dir - (DIRECTION_COUNT / 2);
         }
-        f->cart_offset_x = figure_cart_offsets[emigrant_cart_direction * 2];
-        f->cart_offset_y = figure_cart_offsets[emigrant_cart_direction * 2 + 1];
+        f->cart_offset_x = figure_cart_offset(emigrant_cart_direction * 2);
+        f->cart_offset_y = figure_cart_offset(emigrant_cart_direction * 2 + 1);
     }
 }
 
 void figure_emigrant_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->terrain_usage = TERRAIN_USAGE_ANY;
     f->cart_image_id = 0;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     uint32_t terrain = map_grids.terrain[f->grid_offset];
     int32_t on_building = (terrain & TERRAIN_WATER) && map_grids.sprite[f->grid_offset] == 0;
     advance_frame(f, EMIGRANT_FRAMES);
@@ -119,17 +120,17 @@ void figure_emigrant_action(void)
     if (dir < 0) {
         dir += DIRECTION_COUNT;
     }
-    figure_image_direction = dir;
+    figure_image_direction_set(dir);
     if (f->action_state == FIGURE_ACTION_CORPSE) {
         if (!on_building) {
-            f->image_id = (int32_t) (figure_corpse_offsets[f->wait_ticks / 2] + image_group(IMAGE_GROUP_FIGURE_EMIGRANT_DEATH));
+            f->image_id = (int32_t) (figure_corpse_offset(f->wait_ticks / 2) + image_group(IMAGE_GROUP_FIGURE_EMIGRANT_DEATH));
             emigrant_set_cart_offset(f, dir);
             return;
         }
         if (f->wait_ticks < EMIGRANT_DROWNING_TICKS) {
             int32_t swept = map_sweep_has_passed(f->x);
             int32_t death = swept ? image_group(IMAGE_GROUP_FIGURE_FERRY_BOAT_SWEPT_SINKING) : image_group(IMAGE_GROUP_FIGURE_FERRY_BOAT_SINKING);
-            f->image_id = (figure_image_direction / DIRECTION_COUNT) + death + (f->wait_ticks / 3);
+            f->image_id = (figure_image_direction_get() / DIRECTION_COUNT) + death + (f->wait_ticks / 3);
         } else {
             int32_t frame = f->wait_ticks - EMIGRANT_DROWNING_TICKS;
             if (frame > EMIGRANT_BUBBLES_LAST_FRAME) {
@@ -145,7 +146,7 @@ void figure_emigrant_action(void)
         }
         int32_t swept = map_sweep_has_passed(f->x);
         int32_t base = swept ? image_group(IMAGE_GROUP_FIGURE_FERRY_BOAT_SWEPT) : image_group(IMAGE_GROUP_FIGURE_FERRY_BOAT);
-        f->image_id = (int32_t) (base + (f->animation_frame / 3) * 8u + figure_image_direction);
+        f->image_id = (int32_t) (base + (f->animation_frame / 3) * 8u + figure_image_direction_get());
     }
     f->cart_image_id = 0;
     emigrant_set_cart_offset(f, dir);
@@ -153,7 +154,7 @@ void figure_emigrant_action(void)
 
 void figure_indigenous_native_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     if ((map_grids.terrain[f->grid_offset] & (TERRAIN_WATER | TERRAIN_FLOODPLAIN)) == (TERRAIN_WATER | TERRAIN_FLOODPLAIN)) {
         figure_set_state_dead(figure_id);
@@ -163,7 +164,7 @@ void figure_indigenous_native_action(void)
     f->use_cross_country = 0;
     f->max_roam_length = NATIVE_MAX_ROAM_LENGTH;
     int32_t home_id = f->building_id;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     building *home = building_get(home_id);
     city_player *player = city_player_current();
     if (home->state != BUILDING_STATE_IN_USE || home->figure_id != figure_id) {
@@ -241,25 +242,25 @@ void figure_indigenous_native_action(void)
     } else {
         dir = f->previous_tile_direction;
     }
-    figure_image_direction = dir - map_info.orientation;
-    if (figure_image_direction < 0) {
-        figure_image_direction += DIRECTION_COUNT;
+    figure_image_direction_set(dir - map_info.orientation);
+    if (figure_image_direction_get() < 0) {
+        figure_image_direction_set(figure_image_direction_get() + (DIRECTION_COUNT));
     }
     int32_t base = image_group(IMAGE_GROUP_FIGURE_NATIVE);
     if (f->action_state == FIGURE_ACTION_ATTACK) {
         if (f->attack_image_offset < NATIVE_FIGHT_WINDUP) {
-            f->image_id = figure_image_direction + NATIVE_IMAGE_FIGHT + base;
+            f->image_id = figure_image_direction_get() + NATIVE_IMAGE_FIGHT + base;
         } else {
-            f->image_id = figure_image_direction + NATIVE_IMAGE_FIGHT + (((int32_t) (f->attack_image_offset - NATIVE_FIGHT_WINDUP) / 2) * 8) + base;
+            f->image_id = figure_image_direction_get() + NATIVE_IMAGE_FIGHT + (((int32_t) (f->attack_image_offset - NATIVE_FIGHT_WINDUP) / 2) * 8) + base;
         }
     } else if (f->action_state == FIGURE_ACTION_CORPSE) {
-        f->image_id = (int32_t) (figure_corpse_offsets[f->wait_ticks / 2] + NATIVE_IMAGE_CORPSE + base);
+        f->image_id = (int32_t) (figure_corpse_offset(f->wait_ticks / 2) + NATIVE_IMAGE_CORPSE + base);
     } else if (f->direction == DIRECTION_ATTACK) {
-        f->image_id = (int32_t) (figure_image_direction + NATIVE_IMAGE_FIGHT + (f->animation_frame >> 1) * 8u + base);
+        f->image_id = (int32_t) (figure_image_direction_get() + NATIVE_IMAGE_FIGHT + (f->animation_frame >> 1) * 8u + base);
     } else if (f->action_state == FIGURE_ACTION_NATIVE_ATTACKING) {
-        f->image_id = (int32_t) (figure_image_direction + NATIVE_IMAGE_MARCH + f->animation_frame * 8u + base);
+        f->image_id = (int32_t) (figure_image_direction_get() + NATIVE_IMAGE_MARCH + f->animation_frame * 8u + base);
     } else {
-        f->image_id = (int32_t) (figure_image_direction + f->animation_frame * 8u + base);
+        f->image_id = (int32_t) (figure_image_direction_get() + f->animation_frame * 8u + base);
     }
 }
 
@@ -281,11 +282,11 @@ static int32_t native_trader_go_to_storage(int32_t figure_id)
 
 void figure_native_trader_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->is_ghost = 0;
     f->terrain_usage = TERRAIN_USAGE_ANY;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     advance_frame(f, NATIVE_TRADER_FRAMES);
     f->cart_image_id = 0;
     switch (f->action_state) {
@@ -360,9 +361,9 @@ void figure_native_trader_action(void)
     if (dir < 0) {
         dir += DIRECTION_COUNT;
     }
-    figure_image_direction = dir;
+    figure_image_direction_set(dir);
     if (f->action_state == FIGURE_ACTION_CORPSE) {
-        f->image_id = (int32_t) (figure_corpse_offsets[f->wait_ticks / 2] + image_group(IMAGE_GROUP_FIGURE_NATIVE_TRADER_DEATH));
+        f->image_id = (int32_t) (figure_corpse_offset(f->wait_ticks / 2) + image_group(IMAGE_GROUP_FIGURE_NATIVE_TRADER_DEATH));
         f->cart_image_id = 0;
     } else {
         f->image_id = (int32_t) (image_group(IMAGE_GROUP_FIGURE_NATIVE_TRADER) + f->animation_frame * 8u + dir);
@@ -371,12 +372,12 @@ void figure_native_trader_action(void)
     f->cart_image_id = cart;
     if (cart != 0) {
         f->cart_image_id = cart + dir;
-        f->cart_offset_x = figure_cart_offsets[dir * 2];
-        f->cart_offset_y = figure_cart_offsets[dir * 2 + 1];
+        f->cart_offset_x = figure_cart_offset(dir * 2);
+        f->cart_offset_y = figure_cart_offset(dir * 2 + 1);
     }
 }
 
-flotsam_restart_wait flotsam_restart_waits[FLOTSAM_RESTART_STEPS] = {
+static flotsam_restart_wait flotsam_restart_waits[FLOTSAM_RESTART_STEPS] = {
     [0] = { .floated_at_least = 400, .random_mask = 0x7, .base = 0 },
     [1] = { .floated_at_least = 200, .random_mask = 0xF, .base = 50 },
     [2] = { .floated_at_least = 100, .random_mask = 0x1F, .base = 100 },
@@ -398,10 +399,10 @@ static int32_t flotsam_restart_wait_ticks(int16_t floated)
 
 void figure_flotsam_action(void)
 {
-    int32_t figure_id = figure_current_id;
+    int32_t figure_id = figure_current_id_get();
     figure *f = figure_get(figure_id);
     f->is_boat = FIGURE_BOAT_FLOTSAM;
-    int32_t speed = figure_properties[f->type].speed;
+    int32_t speed = figure_properties_of(f->type)->speed;
     if (scenario_data.river_exit_x == -1 || scenario_data.river_exit_y == -1) {
         return;
     }
@@ -481,7 +482,7 @@ void figure_flotsam_action(void)
     }
 }
 
-flotsam_start flotsam_starts[FLOTSAM_COUNT] = {
+static flotsam_start flotsam_starts[FLOTSAM_COUNT] = {
     [0] = { .kind = FLOTSAM_KIND_SINKING, .wait = 10 },
     [1] = { .kind = FLOTSAM_KIND_DEBRIS_A, .wait = 50 },
     [2] = { .kind = FLOTSAM_KIND_SINKING, .wait = 100 },
@@ -517,7 +518,7 @@ void figure_create_flotsam(int32_t x, int32_t y, int32_t create)
             figure *point = figure_get(point_id);
             point->animation_frame = (uint8_t) (crt_rand() & 0x1F);
             point->progress_on_tile = (int8_t) (crt_rand() & 7);
-            int32_t current = figure_current_id;
+            int32_t current = figure_current_id_get();
             figure *c = figure_get(current);
             figure_movement_set_cross_country_direction(current, c->cross_country.x, c->cross_country.y, c->destination_x * 15, c->destination_y * 15, 0);
         }
@@ -538,3 +539,90 @@ void figure_create_flotsam(int32_t x, int32_t y, int32_t create)
         }
     }
 }
+
+// The gameplay config tables of the flotsam (core/config.h): flotsam_frames.json (the bob, debris and sinking frame
+// runs), flotsam_starts.json (the kind and first wait of each flotsam) and flotsam_restart_waits.json (the wait before
+// a flotsam floats again).
+
+
+typedef struct flotsam_frame_run {
+    int32_t *frames;
+    int32_t count;
+} flotsam_frame_run;
+
+static const flotsam_frame_run flotsam_frame_runs[] = {
+    { flotsam_bob_frames, CONFIG_COUNT(flotsam_bob_frames) },
+    { flotsam_debris_frames, CONFIG_COUNT(flotsam_debris_frames) },
+    { flotsam_sinking_frames, CONFIG_COUNT(flotsam_sinking_frames) },
+};
+
+static const config_name flotsam_frame_run_names[] = { { "bob", 0 }, { "debris", 1 }, { "sinking", 2 }, { 0, 0 } };
+
+static void *flotsam_frame_block(int32_t record, int32_t *count)
+{
+    *count = flotsam_frame_runs[record].count;
+    return flotsam_frame_runs[record].frames;
+}
+
+static const config_field flotsam_frame_element_fields[] = {
+    { "offset", 0, 0, 1, FLOTSAM_SUNK_FRAME, 100, 0, 0 },
+};
+
+static const config_list flotsam_frame_list = {
+    "frame",
+    sizeof(int32_t),
+    flotsam_frame_element_fields,
+    CONFIG_COUNT(flotsam_frame_element_fields),
+    flotsam_frame_block,
+    0,
+};
+
+static const config_field flotsam_frame_fields[] = {
+    { "frames", 0, 0, 1, 0, 0, 0, 0, 0, &flotsam_frame_list },
+};
+
+const config_table flotsam_frame_table = {
+    "flotsam_frames.json",
+    "run",
+    flotsam_frame_run_names,
+    CONFIG_COUNT(flotsam_frame_runs),
+    flotsam_frame_fields,
+    CONFIG_COUNT(flotsam_frame_fields),
+    0,
+    0,
+};
+
+static const config_field flotsam_start_fields[] = {
+    { "kind", &flotsam_starts[0].kind, 2, 1, FLOTSAM_KIND_BOBBING, FLOTSAM_KIND_SINKING, config_flotsam_kind_names },
+    { "wait", &flotsam_starts[0].wait, 2, 1, 0, 32767, 0 },
+};
+
+static const config_storage flotsam_start_storage[] = {
+    { flotsam_starts, sizeof(flotsam_starts) },
+};
+
+const config_table flotsam_start_table = {
+    "flotsam_starts.json",
+    "flotsam",
+    0,
+    FLOTSAM_COUNT,
+    CONFIG_TABLE_COLUMNS(flotsam_start_fields, flotsam_start_storage),
+};
+
+static const config_field flotsam_restart_wait_fields[] = {
+    { "floated_at_least", &flotsam_restart_waits[0].floated_at_least, 3, 1, 0, 32767, 0 },
+    { "random_mask", &flotsam_restart_waits[0].random_mask, 3, 1, 0, 32767, 0 },
+    { "base", &flotsam_restart_waits[0].base, 3, 1, 0, 32767, 0 },
+};
+
+static const config_storage flotsam_restart_wait_storage[] = {
+    { flotsam_restart_waits, sizeof(flotsam_restart_waits) },
+};
+
+const config_table flotsam_restart_wait_table = {
+    "flotsam_restart_waits.json",
+    "step",
+    0,
+    FLOTSAM_RESTART_STEPS,
+    CONFIG_TABLE_COLUMNS(flotsam_restart_wait_fields, flotsam_restart_wait_storage),
+};

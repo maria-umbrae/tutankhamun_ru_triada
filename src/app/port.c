@@ -2,7 +2,7 @@
 // with the registers and the return addresses on the stack (a stack cookie found overwritten with its function).
 
 #include "app/image.h"
-#include "core/static_init.h"
+#include "game/static_init.h"
 #include "platform/log.h"
 
 #include <windows.h>
@@ -111,6 +111,7 @@ static LONG handle_exception(EXCEPTION_POINTERS *info, int32_t resolve)
             found++;
         }
     }
+    platform_log_flush();
     ExitProcess(3);
 }
 
@@ -134,6 +135,7 @@ static __declspec(noreturn) void __stdcall cookie_failure(uint32_t from, const u
             found++;
         }
     }
+    platform_log_flush();
     __fastfail(FAST_FAIL_STACK_COOKIE_CHECK_FAILURE);
 }
 
