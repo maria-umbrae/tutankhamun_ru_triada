@@ -36,6 +36,11 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifdef __FreeBSD__
+#include <sys/types.h>
+#include <sys/sysctl.h>
+#endif
+
 static uint32_t time_ms_posix(void)
 {
     struct timespec now;
@@ -449,8 +454,20 @@ int32_t platform_memory_available(void)
     }
     return memory > INT32_MAX ? INT32_MAX : (int32_t) memory;
 #else
-    long pages = sysconf(_SC_AVPHYS_PAGES);
+    long pages = -1;
     long page_size = sysconf(_SC_PAGESIZE);
+
+#ifdef __FreeBSD__
+    unsigned long free_pages = 0;
+    size_t len = sizeof(free_pages);
+    if (sysctlbyname("vm.stats.vm.v_free_count", &free_pages, &len, NULL, 0) == 0) {
+        pages = (long)free_pages;
+    } else {
+        pages = sysconf(_SC_PHYS_PAGES); 
+    }
+#else
+    pages = sysconf(_SC_AVPHYS_PAGES);
+#endif
     if (pages <= 0 || page_size <= 0) {
         return INT32_MAX;
     }
