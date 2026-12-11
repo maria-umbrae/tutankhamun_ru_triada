@@ -33,9 +33,10 @@ The game uses the original installation's data files and retains compatibility w
 
 | Platform | Build instructions |
 | -------- | ------------------ |
+| Linux | [docs/linux.md](docs/linux.md) |
+| FreeBSD | [docs/freebsd.md](docs/freebsd.md) |
 | Windows (32-bit) | [docs/windows.md](docs/windows.md) |
 | Windows x64 | [docs/windows.md](docs/windows.md) |
-| Linux | [docs/linux.md](docs/linux.md) |
 | macOS arm64 | [docs/macos.md](docs/macos.md) |
 | macOS x64 | [docs/macos.md](docs/macos.md) |
 | Android | [docs/android.md](docs/android.md) |
@@ -54,8 +55,9 @@ Like the original, it stores player profiles and saved games in the original for
 
 All platforms use the same CMake project, with SDL2 and SDL2_mixer fetched and linked statically.
 
-- [Windows build instructions](docs/windows.md#building)
 - [Linux build instructions](docs/linux.md#building)
+- [FreeBSD build instructions](docs/freebsd.md#building)
+- [Windows build instructions](docs/windows.md#building)
 - [macOS build instructions](docs/macos.md#building)
 - [Android build instructions](docs/android.md#building)
 - [General build documentation](BUILD.md)
