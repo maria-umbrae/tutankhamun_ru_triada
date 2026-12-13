@@ -38,7 +38,8 @@ typedef struct rgb565_channels {
 
 static int32_t links_shown(void)
 {
-    return platform_web_links_allowed();
+    /* This fork deliberately omits the upstream external-link buttons. */
+    return 0;
 }
 
 static int32_t link_left(int32_t link)
