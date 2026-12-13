@@ -59,3 +59,12 @@ ninja
 ```
 
 The executable is written to `build/bin/tutankhamun` and the `config/` directory is copied alongside it automatically.
+
+### Tested configuration
+
+The FreeBSD build has been tested on **FreeBSD 15.1** with the following tools and libraries:
+
+- CMake 3.31.12
+- Ninja 1.13.2,4
+- SDL2 2.32.10_3
+- SDL2_mixer 2.8.2
