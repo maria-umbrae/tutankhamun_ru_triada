@@ -102,7 +102,8 @@ static int32_t icon_under_mouse(void)
 
 static int32_t button_shown(void)
 {
-    return engine_state != OTHER_ENGINE_UNSUPPORTED;
+    /* This fork does not expose the optional Akhenaten engine switch. */
+    return 0;
 }
 
 static const engine_switch_texts *current_texts(void)
