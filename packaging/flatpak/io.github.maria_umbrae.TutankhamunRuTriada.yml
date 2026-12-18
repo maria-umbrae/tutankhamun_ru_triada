@@ -1,0 +1,39 @@
+id: io.github.maria_umbrae.TutankhamunRuTriada
+
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+
+command: tutankhamun
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+
+  - --device=dri
+
+  - --socket=pulseaudio
+
+modules:
+  - name: tutankhamun
+
+    buildsystem: cmake-ninja
+
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_INSTALL_PREFIX=/app
+
+    build-options:
+      build-args:
+        - --share=network
+
+    sources:
+      - type: git
+        url: https://github.com/maria-umbrae/tutankhamun_ru_triada.git
+        branch: main
+        disable-shallow-clone: true
+
+    rename-desktop-file: tutankhamun.desktop
+    rename-appdata-file: tutankhamun.metainfo.xml
+    rename-icon: tutankhamun
